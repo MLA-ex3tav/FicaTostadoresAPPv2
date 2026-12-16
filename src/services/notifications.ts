@@ -1,12 +1,17 @@
 import { kvGet, kvSet } from "../lib/kv";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
 import { isSolicitudPendiente, subscribeSolicitudes } from "./solicitudes";
-import { navigateTo } from "../ui/sidebar";
 import { showToast } from "../ui/toast";
 
 /**
- * Notificaciones de escritorio para nuevas cotizaciones y solicitudes de
- * soporte. Usa la API Notification del sistema (funciona en la webview de
- * Tauri); si no hay permiso, cae a un toast.
+ * Notificaciones nativas de escritorio para nuevas cotizaciones y solicitudes
+ * de soporte. Usa el plugin oficial `@tauri-apps/plugin-notification`, que
+ * muestra la notificación del sistema operativo (toast de Windows). Si el
+ * plugin no está disponible, cae a un toast interno.
  *
  * La primera ejecución de la instalación establece una línea base (no notifica
  * lo ya existente). Las siguientes notifican lo nuevo desde la última vez que
@@ -62,13 +67,64 @@ async function persistSeen(): Promise<void> {
   }
 }
 
+let audioCtx: AudioContext | null = null;
+
+/**
+ * Reproduce un timbre corto de notificación con la Web Audio API (sin depender
+ * de archivos de sonido). Suena una vez por lote de novedades recibidas.
+ */
+function playSound(): void {
+  try {
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+
+    audioCtx ??= new Ctor();
+    if (audioCtx.state === "suspended") {
+      void audioCtx.resume();
+    }
+
+    const ctx = audioCtx;
+    const now = ctx.currentTime;
+
+    const tone = (freq: number, start: number, dur: number, peak: number): void => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.05);
+    };
+
+    // Timbre de dos notas (A5 → D6), breve y agradable.
+    tone(880, now, 0.25, 0.22);
+    tone(1174.66, now + 0.18, 0.35, 0.22);
+  } catch {
+    /* sin soporte de audio */
+  }
+}
+
+async function canNotify(): Promise<boolean> {
+  try {
+    if (await isPermissionGranted()) return true;
+    const state = await requestPermission();
+    return state === "granted";
+  } catch {
+    return false;
+  }
+}
+
 function mostrarNotificacion(
   title: string,
   body: string,
   view: "cotizaciones" | "soporte",
 ): void {
-  const icon = "/assets/logo.webp";
-
   const fallback = (): void => {
     showToast({
       title,
@@ -79,40 +135,32 @@ function mostrarNotificacion(
     });
   };
 
-  if ("Notification" in window && Notification.permission === "granted") {
+  void (async () => {
     try {
-      const notification = new Notification(title, { body, icon });
-      notification.onclick = () => {
-        window.focus();
-        navigateTo(view);
-        notification.close();
-      };
-      return;
+      if (!(await canNotify())) {
+        fallback();
+        return;
+      }
+      // Notificación nativa del SO (toast de Windows) con el icono de la app.
+      await sendNotification({ title, body });
     } catch {
       fallback();
     }
-  } else {
-    fallback();
-  }
+  })();
 }
 
-async function requestPermission(): Promise<void> {
-  if (!("Notification" in window)) return;
+/**
+ * Inicializa las notificaciones nativas. Devuelve una función para cancelar la
+ * suscripción al estado de solicitudes.
+ */
+export async function initNotifications(): Promise<() => void> {
   try {
-    if (Notification.permission === "default") {
-      await Notification.requestPermission();
+    if (!(await isPermissionGranted())) {
+      await requestPermission();
     }
   } catch {
     /* sin soporte de notificaciones */
   }
-}
-
-/**
- * Inicializa las notificaciones de escritorio. Devuelve una función para
- * cancelar la suscripción al estado de solicitudes.
- */
-export async function initNotifications(): Promise<() => void> {
-  await requestPermission();
 
   try {
     const raw = await kvGet(SEEN_KEY);
@@ -140,6 +188,9 @@ export async function initNotifications(): Promise<() => void> {
     const nuevasS = nuevasPendientes(soporte);
 
     if (!firstRun) {
+      const hayNovedades = nuevasC.length > 0 || nuevasS.length > 0;
+      if (hayNovedades) playSound();
+
       for (const item of nuevasC) {
         const nombre = extraerNombre(item);
         const productos = resumenProductos(item);
@@ -158,7 +209,8 @@ export async function initNotifications(): Promise<() => void> {
           "soporte",
         );
       }
-    } else {
+    } else if (cotizaciones.length > 0 || soporte.length > 0) {
+      // Primera carga con datos reales: establecer línea base sin disparar alertas
       firstRun = false;
     }
 

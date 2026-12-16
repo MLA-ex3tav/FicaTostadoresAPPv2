@@ -1,29 +1,16 @@
+import { animate } from "motion";
+
 let loaderEl: HTMLElement | null = null;
 let refCount = 0;
 
 let topLoaderEl: HTMLElement | null = null;
 let topRefCount = 0;
 
-function escapeMsg(value: string): string {
-  const entities: Record<string, string> = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  };
-  return value.replace(/[&<>"']/g, (char) => entities[char] ?? char);
-}
-
-/** Muestra un overlay con spinner centrado y un mensaje opcional. */
-export function mostrarLoader(mensaje?: string): void {
+/** Muestra un overlay con spinner centrado (sin recuadro ni texto). */
+export function mostrarLoader(_mensaje?: string): void {
   refCount += 1;
 
   if (loaderEl) {
-    if (mensaje) {
-      const msgEl = loaderEl.querySelector<HTMLElement>("[data-loader-msg]");
-      if (msgEl) msgEl.textContent = mensaje;
-    }
     return;
   }
 
@@ -32,12 +19,14 @@ export function mostrarLoader(mensaje?: string): void {
   loaderEl.setAttribute("role", "status");
   loaderEl.setAttribute("aria-live", "polite");
   loaderEl.innerHTML = `
-    <div class="app-loader__box">
-      <span class="app-loader__spinner" aria-hidden="true"></span>
-      <span class="app-loader__msg" data-loader-msg>${escapeMsg(mensaje ?? "Cargando…")}</span>
-    </div>`;
+    <span class="app-loader__spinner" aria-hidden="true"></span>`;
 
   document.body.appendChild(loaderEl);
+  animate(
+    loaderEl,
+    { opacity: [0, 1] },
+    { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
+  );
 }
 
 /** Oculta el overlay (solo si no hay más loaders activos). */
@@ -45,7 +34,15 @@ export function ocultarLoader(): void {
   refCount = Math.max(0, refCount - 1);
 
   if (refCount === 0 && loaderEl) {
-    loaderEl.remove();
+    const el = loaderEl;
+    animate(
+      el,
+      { opacity: 0 },
+      { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
+    );
+    window.setTimeout(() => {
+      el.remove();
+    }, 160);
     loaderEl = null;
   }
 }
@@ -88,7 +85,11 @@ export function mostrarTopLoader(): void {
 
   document.body.appendChild(topLoaderEl);
   void topLoaderEl.offsetWidth;
-  topLoaderEl.classList.add("is-visible");
+  animate(
+    topLoaderEl,
+    { opacity: [0, 1] },
+    { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
+  );
 }
 
 /** Oculta la barra superior (solo si no hay más refrescos activos). */
@@ -96,9 +97,13 @@ export function ocultarTopLoader(): void {
   topRefCount = Math.max(0, topRefCount - 1);
 
   if (topRefCount === 0 && topLoaderEl) {
-    topLoaderEl.classList.remove("is-visible");
     const el = topLoaderEl;
     topLoaderEl = null;
+    animate(
+      el,
+      { opacity: 0 },
+      { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
+    );
     window.setTimeout(() => el.remove(), 200);
   }
 }

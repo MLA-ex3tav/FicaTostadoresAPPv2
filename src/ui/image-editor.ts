@@ -80,15 +80,19 @@ function convertToWebP(
   });
 }
 
+export interface PreparedImage {
+  blob: Blob;
+  previewUrl: string;
+}
+
 /**
- * Procesa un archivo de imagen: lo convierte a WebP en el cliente (con
- * compresión adaptativa) y lo sube a la web (Vercel Blob).
- * `view` indica la variante: "product" (3:2) o "carousel" (5:2).
+ * Prepara una imagen localmente (convierte y comprime) sin subirla todavía.
+ * La URL de vista previa es temporal y debe revocarse al cerrar el editor.
  */
-export async function procesarImagenSubida(
+export async function prepararImagenLocal(
   file: File,
   view: ImageEditorView = "product",
-): Promise<ImageEditorResult | null> {
+): Promise<PreparedImage | null> {
   if (!file.type.startsWith("image/")) {
     showToast({ title: "Formato no válido", message: "Elige una imagen (JPG, PNG o WebP).", tone: "warning" });
     return null;
@@ -101,11 +105,25 @@ export async function procesarImagenSubida(
 
   try {
     const webp = await convertToWebP(file, view);
-    if (!webp) {
-      throw new Error("No se pudo convertir la imagen a WebP");
-    }
+    if (!webp) throw new Error("No se pudo convertir la imagen a WebP");
+    return { blob: webp, previewUrl: URL.createObjectURL(webp) };
+  } catch (error) {
+    showToast({
+      title: "Error al preparar la imagen",
+      message: error instanceof Error ? error.message : String(error),
+      tone: "error",
+    });
+    return null;
+  }
+}
 
-    const result = await subirImagenProducto(webp, view);
+/** Sube una imagen ya preparada a Vercel Blob. */
+export async function subirImagenPreparada(
+  blob: Blob,
+  view: ImageEditorView = "product",
+): Promise<ImageEditorResult | null> {
+  try {
+    const result = await subirImagenProducto(blob, view);
     if (!result.ok || !result.data?.url) {
       throw new Error(result.error ?? "No se pudo subir la imagen");
     }
@@ -122,4 +140,19 @@ export async function procesarImagenSubida(
     });
     return null;
   }
+}
+
+/**
+ * Procesa un archivo de imagen: lo convierte a WebP en el cliente (con
+ * compresión adaptativa) y lo sube a la web (Vercel Blob).
+ * `view` indica la variante: "product" (3:2) o "carousel" (5:2).
+ */
+export async function procesarImagenSubida(
+  file: File,
+  view: ImageEditorView = "product",
+): Promise<ImageEditorResult | null> {
+  const prepared = await prepararImagenLocal(file, view);
+  if (!prepared) return null;
+  URL.revokeObjectURL(prepared.previewUrl);
+  return subirImagenPreparada(prepared.blob, view);
 }

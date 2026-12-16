@@ -1,4 +1,47 @@
-export const APP_VERSION = "0.2.3";
+export const APP_VERSION =
+  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.3.5";
+
+let cachedAppVersion: string | null = null;
+
+/**
+ * Obtiene la versión real de la aplicación en ejecución.
+ * En Tauri consulta el runtime nativo (`@tauri-apps/api/app`), con fallback a la versión de compilación (`APP_VERSION`).
+ */
+export async function getAppVersion(): Promise<string> {
+  if (cachedAppVersion) {
+    return cachedAppVersion;
+  }
+  try {
+    const { getVersion } = await import("@tauri-apps/api/app");
+    const v = await getVersion();
+    if (v) {
+      cachedAppVersion = v;
+      return v;
+    }
+  } catch {
+    /* navegador o modo dev sin Tauri */
+  }
+  cachedAppVersion = APP_VERSION;
+  return APP_VERSION;
+}
+
+/**
+ * Sincroniza dinámicamente todos los elementos del DOM que muestran la versión de la aplicación.
+ */
+export async function updateAppVersionUI(): Promise<void> {
+  const version = await getAppVersion();
+  const displayVersion = `v${version}`;
+
+  document.querySelectorAll(".app-version-badge").forEach((el) => {
+    el.textContent = displayVersion;
+  });
+
+  const sidebarVer = document.getElementById("sidebar-version");
+  if (sidebarVer) {
+    sidebarVer.textContent = displayVersion;
+    sidebarVer.setAttribute("title", `Versión ${displayVersion} (clic para buscar actualizaciones en GitHub)`);
+  }
+}
 
 export interface FirebaseClientConfig {
   apiKey: string;

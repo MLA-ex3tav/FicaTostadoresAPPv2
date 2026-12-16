@@ -37,7 +37,7 @@ export function setTheme(theme: Theme): void {
 
   window.setTimeout(() => {
     root.classList.remove("theme-transition");
-  }, 320);
+  }, 260);
 }
 
 export function toggleTheme(): Theme {

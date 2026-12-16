@@ -22,8 +22,14 @@ export function initGlobalContextMenu(): void {
     const target = event.target as HTMLElement | null;
     if (!target) return;
 
+    // No abrir el menú global encima de un modal o diálogo.
+    if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+
     if (target.closest(INTERACTIVE_SELECTOR)) return;
     if (target.closest("[data-id]")) return;
+    // Si el clic cae sobre el menú contextual ya abierto (o un submenú),
+    // no reabrir/cerrar: se ignora el gesto.
+    if (target.closest(".context-menu")) return;
 
     event.preventDefault();
 
@@ -32,7 +38,7 @@ export function initGlobalContextMenu(): void {
       {
         label: "Actualizar datos",
         icon: "refresh",
-        onClick: () => void refreshSolicitudes(),
+        onClick: () => void refreshSolicitudes({ notifyNoChanges: true }),
       },
       {
         label: "Nueva cotización",

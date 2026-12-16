@@ -5,7 +5,11 @@ import {
   getConfigIssues,
 } from "./config";
 import { getDb } from "./firebase";
+import { isMockActive } from "./dev-mode";
 import { getStableInstanceId } from "./secure-store";
+import { invoke } from "./runtime";
+import { getOperadorSesion } from "./operador";
+import { getPcMaster } from "../services/pc-master";
 import { getNetworkState } from "./network";
 import { fetchSolicitudes, pingWeb, sendHeartbeat } from "./web-api";
 import type { IconName } from "../ui/icons";
@@ -98,28 +102,37 @@ export async function runConnectionChecks(
   // 3. Firestore (lectura pública del catálogo)
   const firestoreStarted = performance.now();
 
-  try {
-    const snapshot = await Promise.race([
-      getDocs(query(collection(getDb(), "productos"), limit(5))),
-      new Promise<never>((_, reject) =>
-        window.setTimeout(
-          () => reject(new Error("Tiempo de espera agotado (12 s)")),
-          12_000,
-        ),
-      ),
-    ]);
-
+  if (isMockActive()) {
+    const { getDevStoreStats } = await import("./dev-backend");
     update("firestore", {
       status: "ok",
-      detail: `Lectura correcta (${snapshot.size} doc. de muestra en productos)`,
+      detail: `Modo dev: ${getDevStoreStats().productos} productos simulados (sin Firestore)`,
       latencyMs: Math.round(performance.now() - firestoreStarted),
     });
-  } catch (error) {
-    update("firestore", {
-      status: "error",
-      detail: error instanceof Error ? error.message : String(error),
-      latencyMs: Math.round(performance.now() - firestoreStarted),
-    });
+  } else {
+    try {
+      const snapshot = await Promise.race([
+        getDocs(query(collection(getDb(), "productos"), limit(5))),
+        new Promise<never>((_, reject) =>
+          window.setTimeout(
+            () => reject(new Error("Tiempo de espera agotado (12 s)")),
+            12_000,
+          ),
+        ),
+      ]);
+
+      update("firestore", {
+        status: "ok",
+        detail: `Lectura correcta (${snapshot.size} doc. de muestra en productos)`,
+        latencyMs: Math.round(performance.now() - firestoreStarted),
+      });
+    } catch (error) {
+      update("firestore", {
+        status: "error",
+        detail: error instanceof Error ? error.message : String(error),
+        latencyMs: Math.round(performance.now() - firestoreStarted),
+      });
+    }
   }
 
   // 4. Sitio web en línea
@@ -141,9 +154,19 @@ export async function runConnectionChecks(
   );
 
   // 5. Heartbeat con secreto compartido
+  const [instanceId, hostname, pcMaster] = await Promise.all([
+    getStableInstanceId(),
+    invoke<string>("get_hostname").catch(() => undefined),
+    getPcMaster(),
+  ]);
   const heartbeat = await sendHeartbeat({
+    appId: "appv2",
+    platform: "windows",
+    operatorName: getOperadorSesion()?.nombre ?? null,
     version: APP_VERSION,
-    instanceId: await getStableInstanceId(),
+    instanceId,
+    hostname,
+    pcMaster,
   });
 
   update(
@@ -161,15 +184,18 @@ export async function runConnectionChecks(
         },
   );
 
-  // 6. API de solicitudes (lectura vía web + Admin SDK)
-  const solicitudes = await fetchSolicitudes("cotizaciones");
+  // 6. API de solicitudes (sonda ligera: 1 documento en lugar de 100)
+  const solicitudes = await fetchSolicitudes("cotizaciones", { limit: 1 });
 
   update(
     "solicitudes",
     solicitudes.ok && solicitudes.data
       ? {
           status: "ok",
-          detail: `${solicitudes.data.count} solicitudes accesibles`,
+          detail:
+            solicitudes.data.count > 0
+              ? "API de solicitudes operativa (lectura verificada)"
+              : "API de solicitudes operativa (sin registros)",
           latencyMs: solicitudes.latencyMs,
         }
       : {

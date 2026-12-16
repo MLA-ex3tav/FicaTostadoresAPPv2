@@ -2,14 +2,69 @@
 <html lang="es" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="/src/styles.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Fica Tostadores</title>
     <script src="/theme-init.js"></script>
     <script type="module" src="/src/main.ts" defer></script>
+    <style>
+      .app-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+        align-items: center;
+        justify-content: center;
+        background: #181818;
+        color: #eeeeee;
+        font-family: "Inter", system-ui, -apple-system, sans-serif;
+        transition: opacity 0.4s ease, visibility 0.4s ease;
+      }
+      [data-theme="light"] .app-splash {
+        background: #fafafa;
+        color: #252525;
+      }
+      .app-splash.is-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .app-splash__logo {
+        width: auto;
+        height: 100px;
+        max-width: 82vw;
+        object-fit: contain;
+        border-radius: 0;
+        animation: app-splash-pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+      }
+      @keyframes app-splash-pop {
+        from {
+          opacity: 0;
+          transform: scale(0.86);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      .app-splash__spinner { width: 28px; height: 28px; border: 2px solid #ffffff25; border-top-color: #ee7d32; border-radius: 50%; animation: app-splash-spin .85s linear infinite; }
+      [data-theme="light"] .app-splash__spinner { border-color: #0002; border-top-color: #d96516; }
+      .app-splash__continue { padding: 9px 14px; border: 1px solid currentColor; border-radius: 8px; color: inherit; background: transparent; cursor: pointer; font: inherit; font-size: 12px; }
+      .app-splash__status { max-width: 420px; margin: 0; padding: 0 24px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.85; }
+      @keyframes app-splash-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .app-splash__logo { animation: none; } .app-splash__spinner { animation-duration: 2s; } }
+    </style>
   </head>
 
   <body>
+    <div id="app-splash" class="app-splash" role="status" aria-label="Cargando aplicación">
+      <img class="app-splash__logo" src="/assets/icon.png" alt="Fica Tostadores" />
+      <span class="app-splash__spinner" aria-hidden="true"></span>
+      <p class="app-splash__status" role="alert" hidden></p>
+      <button class="app-splash__continue" type="button" hidden>La carga está tardando. Continuar</button>
+    </div>
     <div class="app-shell">
       <header class="mobile-header">
         <button class="mobile-header__menu-btn" id="mobile-menu-toggle" type="button" aria-label="Abrir menú">
@@ -18,7 +73,7 @@
         <div class="mobile-header__brand">
           <img src="/assets/logo.webp" alt="Fica Tostadores" class="mobile-header__logo" />
           <span class="mobile-header__title">Fica Tostadores</span>
-          <span class="app-version-badge">v0.2.3</span>
+          <span class="app-version-badge">v0.3.5</span>
         </div>
       </header>
       <div class="sidebar-overlay" id="sidebar-overlay"></div>
@@ -35,18 +90,24 @@
           <button
             class="sidebar__collapse-btn"
             id="sidebar-collapse-toggle"
+            aria-expanded="true"
+            aria-controls="sidebar-nav"
             type="button"
             title="Colapsar menú"
             aria-label="Colapsar o expandir menú lateral"
           >
-            <span class="sidebar__collapse-icon sidebar__collapse-icon--collapse" data-icon="sidebarLeft" data-size="18"></span>
-            <span class="sidebar__collapse-icon sidebar__collapse-icon--expand" data-icon="sidebarRight" data-size="18"></span>
+            <span class="sidebar__collapse-icon sidebar__collapse-icon--collapse" data-icon="chevronLeft" data-size="18"></span>
+            <span class="sidebar__collapse-icon sidebar__collapse-icon--expand" data-icon="chevronRight" data-size="18"></span>
           </button>
         </header>
 
         <nav class="sidebar__nav" id="sidebar-nav" aria-label="Secciones">
           <p class="sidebar__group-label">Operación</p>
-          <button class="nav-item nav-item--active" data-view="cotizaciones" data-tooltip="Cotizaciones" type="button">
+          <button class="nav-item nav-item--active" data-view="dashboard" aria-current="page" data-tooltip="Resumen" type="button">
+            <span class="nav-item__icon" aria-hidden="true"><span data-icon="chartBar" data-size="20"></span></span>
+            <span class="nav-item__text">Resumen</span>
+          </button>
+          <button class="nav-item" data-view="cotizaciones" data-tooltip="Cotizaciones" type="button">
             <span class="nav-item__icon" aria-hidden="true"><span data-icon="fileText" data-size="20"></span></span>
             <span class="nav-item__text">Cotizaciones</span>
             <span class="nav-item__count" id="nav-badge-cotizaciones" hidden>0</span>
@@ -54,12 +115,13 @@
           <button class="nav-item" data-view="ot" data-tooltip="Órdenes de trabajo" type="button">
             <span class="nav-item__icon" aria-hidden="true"><span data-icon="clipboardList" data-size="20"></span></span>
             <span class="nav-item__text">Órdenes de trabajo</span>
+            <span class="nav-item__count" id="nav-badge-ot" hidden>0</span>
           </button>
-          <button class="nav-item" data-view="historial" data-tooltip="Historial" type="button">
-            <span class="nav-item__icon" aria-hidden="true"><span data-icon="history" data-size="20"></span></span>
-            <span class="nav-item__text">Historial</span>
+          <button class="nav-item" data-view="soporte" data-tooltip="Soporte técnico" type="button">
+            <span class="nav-item__icon" aria-hidden="true"><span data-icon="headphones" data-size="20"></span></span>
+            <span class="nav-item__text">Soporte técnico</span>
+            <span class="nav-item__count" id="nav-badge-soporte" hidden>0</span>
           </button>
-
           <p class="sidebar__group-label">Administración</p>
           <button class="nav-item" data-view="clientes" data-tooltip="Clientes" type="button">
             <span class="nav-item__icon" aria-hidden="true"><span data-icon="users" data-size="20"></span></span>
@@ -69,59 +131,73 @@
             <span class="nav-item__icon" aria-hidden="true"><span data-icon="box" data-size="20"></span></span>
             <span class="nav-item__text">Productos</span>
           </button>
-          <button class="nav-item" data-view="soporte" data-tooltip="Soporte técnico" type="button">
-            <span class="nav-item__icon" aria-hidden="true"><span data-icon="headphones" data-size="20"></span></span>
-            <span class="nav-item__text">Soporte técnico</span>
-            <span class="nav-item__count" id="nav-badge-soporte" hidden>0</span>
+          <button class="nav-item" data-view="catalogos" data-tooltip="Catálogos y categorías" type="button">
+            <span class="nav-item__icon" aria-hidden="true"><span data-icon="database" data-size="20"></span></span>
+            <span class="nav-item__text">Catálogos y categorías</span>
           </button>
 
           <p class="sidebar__group-label">Sistema</p>
-          <button class="nav-item" data-view="conexiones" data-tooltip="Conexiones" type="button">
-            <span class="nav-item__icon" aria-hidden="true"><span data-icon="plug" data-size="20"></span></span>
-            <span class="nav-item__text">Conexiones</span>
+          <button class="nav-item" data-view="ajustes" data-tooltip="Ajustes" type="button">
+            <span class="nav-item__icon" aria-hidden="true"><span data-icon="gear" data-size="20"></span></span>
+            <span class="nav-item__text">Ajustes</span>
           </button>
         </nav>
 
         <div class="sidebar__footer">
-          <div class="sidebar__account" id="sidebar-user">
-            <div class="sidebar__user-avatar" id="user-avatar" aria-hidden="true">FT</div>
-            <div class="sidebar__user-info">
-              <span class="sidebar__user-name" id="user-name">Modo local</span>
-              <span class="sidebar__user-email" id="user-email">Sin sesión (Tauri v2)</span>
-            </div>
-            <button
-              class="theme-toggle"
-              id="theme-toggle"
-              type="button"
-              title="Cambiar tema"
-              aria-label="Cambiar entre modo claro y oscuro"
-            >
-              <span class="theme-toggle__icon theme-toggle__icon--sun" data-icon="sun" data-size="18"></span>
-              <span class="theme-toggle__icon theme-toggle__icon--moon" data-icon="moon" data-size="18"></span>
-            </button>
-          </div>
-          <div class="sidebar__version" id="sidebar-version">v0.2.3</div>
+          <button class="sidebar__account" id="sidebar-conn" type="button" aria-label="Abrir conexiones en Ajustes" title="Ver conexiones en Ajustes">
+            <span class="sidebar__status-icon" id="conn-status-icon" data-status="checking" aria-hidden="true">
+              <span data-icon="plug" data-size="16"></span>
+            </span>
+            <span class="sidebar__user-info">
+              <span class="sidebar__user-name" id="user-name">Perfil</span>
+              <span class="sidebar__user-email" id="user-email">Cargando…</span>
+            </span>
+          </button>
+          <div class="sidebar__version" id="sidebar-version" title="Buscar actualizaciones en GitHub">v0.3.5</div>
         </div>
       </aside>
 
       <main class="content">
-        <section class="view view--active" data-view="cotizaciones" id="view-cotizaciones">
+        <section class="view view--active" data-view="dashboard" id="view-dashboard">
+          <div class="view__header">
+            <div>
+              <p class="view__eyebrow">Operación</p>
+              <h1 class="view__title">Resumen</h1>
+            </div>
+          </div>
+          <div class="panel panel--plain" id="dashboard-root"></div>
+        </section>
+
+        <section class="view" data-view="cotizaciones" id="view-cotizaciones">
           <div class="view__header">
             <div>
               <p class="view__eyebrow">Operación</p>
               <h1 class="view__title">Cotizaciones</h1>
-              <p class="view__subtitle">Solicitudes pendientes en tiempo real</p>
             </div>
           </div>
-          <div class="view__toolbar">
-            <div class="view__actions">
-              <button class="btn btn--primary" type="button" data-action="nueva-cotizacion">
-                <span data-icon="add" data-size="16"></span>
-                Nueva cotización
+          <div class="stats-row">
+            <div class="stats-grid" id="cotizaciones-stats"></div>
+            <div class="stats-row__actions">
+              <button class="btn cotizacion-add-btn" type="button" data-action="nueva-cotizacion" aria-label="Nueva cotización" title="Nueva cotización">
+                <span data-icon="fileText" data-size="16" aria-hidden="true"></span>
+                <span>Nueva cotización</span>
               </button>
             </div>
           </div>
-          <div class="stats-grid" id="cotizaciones-stats"></div>
+          <div class="view__toolbar">
+            <div class="search-field" id="cotizaciones-search-field">
+              <span data-icon="search" data-size="16" class="search-field__icon"></span>
+              <input class="search-input" type="search" id="cotizaciones-search" placeholder="Buscar por cliente, número o producto…" aria-label="Buscar cotizaciones" />
+              <button type="button" class="search-field__clear" data-clear="cotizaciones-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                <span data-icon="x" data-size="16"></span>
+              </button>
+            </div>
+            <select class="cotizaciones-origen-select" id="cotizaciones-origen" aria-label="Filtrar cotizaciones por origen">
+              <option value="all">Todos los orígenes</option>
+              <option value="app">Creadas en la app</option>
+              <option value="web">Recibidas desde la web</option>
+            </select>
+          </div>
           <div class="panel panel--plain" id="cotizaciones-list"></div>
         </section>
 
@@ -130,33 +206,27 @@
             <div>
               <p class="view__eyebrow">Operación</p>
               <h1 class="view__title">Órdenes de Trabajo</h1>
-              <p class="view__subtitle">Producción y seguimiento de fabricación</p>
             </div>
           </div>
-          <div class="stats-grid" id="ot-stats"></div>
-          <div class="panel panel--plain" id="ot-list"></div>
-        </section>
-
-        <section class="view" data-view="historial" id="view-historial">
-          <div class="view__header">
-            <div>
-              <p class="view__eyebrow">Operación</p>
-              <h1 class="view__title">Historial</h1>
-              <p class="view__subtitle">Cotizaciones y OT cerradas</p>
+          <div class="stats-row">
+            <div class="stats-grid" id="ot-stats"></div>
+            <div class="stats-row__actions">
+              <button class="btn cotizacion-add-btn" type="button" data-action="nueva-ot" aria-label="Nueva orden de trabajo" title="Nueva orden de trabajo">
+                <span data-icon="clipboardList" data-size="16" aria-hidden="true"></span>
+                <span>Nueva OT</span>
+              </button>
             </div>
           </div>
           <div class="view__toolbar">
-            <div class="view__actions">
-              <div class="search-field">
-                <span data-icon="search" data-size="16" class="search-field__icon"></span>
-                <input class="search-input" type="search" id="historial-search" placeholder="Buscar por cliente o N°…" disabled />
-                <button type="button" class="search-field__clear" data-clear="historial-search" aria-label="Limpiar búsqueda" title="Limpiar">
-                  <span data-icon="close" data-size="14"></span>
-                </button>
-              </div>
+            <div class="search-field" id="ot-search-field">
+              <span data-icon="search" data-size="16" class="search-field__icon"></span>
+              <input class="search-input" type="search" id="ot-search" placeholder="Buscar por cliente, número o producto…" aria-label="Buscar órdenes de trabajo" />
+              <button type="button" class="search-field__clear" data-clear="ot-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                <span data-icon="x" data-size="16"></span>
+              </button>
             </div>
           </div>
-          <div class="panel panel--plain" id="historial-list"></div>
+          <div class="panel panel--plain" id="ot-list"></div>
         </section>
 
         <section class="view" data-view="clientes" id="view-clientes">
@@ -164,18 +234,15 @@
             <div>
               <p class="view__eyebrow">Administración</p>
               <h1 class="view__title">Clientes</h1>
-              <p class="view__subtitle">Historial y reincidencia por cliente</p>
             </div>
           </div>
           <div class="view__toolbar">
-            <div class="view__actions">
-              <div class="search-field">
-                <span data-icon="search" data-size="16" class="search-field__icon"></span>
-                <input class="search-input" type="search" id="clientes-search" placeholder="Buscar cliente…" disabled />
-                <button type="button" class="search-field__clear" data-clear="clientes-search" aria-label="Limpiar búsqueda" title="Limpiar">
-                  <span data-icon="close" data-size="14"></span>
-                </button>
-              </div>
+            <div class="search-field" id="clientes-search-field">
+              <span data-icon="search" data-size="16" class="search-field__icon"></span>
+              <input class="search-input" type="search" id="clientes-search" placeholder="Buscar cliente…" aria-label="Buscar clientes" />
+              <button type="button" class="search-field__clear" data-clear="clientes-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                <span data-icon="x" data-size="16"></span>
+              </button>
             </div>
           </div>
           <div class="panel panel--plain" id="clientes-list"></div>
@@ -186,81 +253,123 @@
             <div>
               <p class="view__eyebrow">Administración</p>
               <h1 class="view__title">Productos</h1>
-              <p class="view__subtitle">Catálogo de tostadoras y accesorios</p>
             </div>
           </div>
           <div class="view__toolbar view__toolbar--productos">
+            <div class="search-field" id="productos-search-field">
+              <span data-icon="search" data-size="16" class="search-field__icon"></span>
+              <input
+                class="search-input"
+                type="search"
+                id="productos-search"
+                placeholder="Buscar producto, serie, catálogo o categoría…"
+                aria-label="Buscar productos"
+              />
+              <button type="button" class="search-field__clear" data-clear="productos-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                <span data-icon="x" data-size="16"></span>
+              </button>
+            </div>
             <div class="view__actions">
-              <button class="btn btn--secondary" type="button" data-action="sync-precios">
-                <span data-icon="refresh" data-size="16"></span>
-                Sincronizar precios
-              </button>
-              <button class="btn btn--secondary" type="button" data-action="importar-json">
-                <span data-icon="box" data-size="16"></span>
-                Importar JSON
-              </button>
+              <div class="btn-group">
+
+                <button class="btn btn--secondary btn--icon" type="button" id="productos-more-btn" aria-label="Más opciones" title="Más opciones de catálogo">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="1.5"></circle>
+                    <circle cx="12" cy="5" r="1.5"></circle>
+                    <circle cx="12" cy="19" r="1.5"></circle>
+                  </svg>
+                </button>
+              </div>
               <button class="btn btn--primary" type="button" data-action="nuevo-producto">
                 <span data-icon="add" data-size="16"></span>
                 Nuevo producto
               </button>
             </div>
-            <div class="productos-filtros" id="productos-filtros"></div>
+            <div class="productos-filtros" id="productos-filtros" aria-label="Filtros de productos"></div>
           </div>
           <div class="panel panel--plain" id="productos-root"></div>
+        </section>
+
+        <section class="view" data-view="catalogos" id="view-catalogos">
+          <div class="view__header">
+            <div>
+              <p class="view__eyebrow">Administración</p>
+              <h1 class="view__title">Catálogos y categorías</h1>
+            </div>
+          </div>
+          <div class="view__toolbar view__toolbar--catalogos">
+            <div class="search-field" id="catalogos-search-field">
+              <span data-icon="search" data-size="16" class="search-field__icon"></span>
+              <input
+                class="search-input"
+                type="search"
+                id="catalogos-search"
+                placeholder="Buscar catálogo o categoría…"
+                aria-label="Buscar catálogos y categorías"
+              />
+              <button type="button" class="search-field__clear" data-clear="catalogos-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                <span data-icon="x" data-size="16"></span>
+              </button>
+            </div>
+            <div class="view__actions">
+              <button class="btn btn--primary" type="button" data-action="catalogos-nuevo">
+                <span data-icon="add" data-size="16"></span>
+                <span data-catalogos-nuevo-label>Nuevo catálogo</span>
+              </button>
+            </div>
+          </div>
+          <div class="panel panel--plain" id="catalogos-root"></div>
         </section>
 
         <section class="view" data-view="soporte" id="view-soporte">
           <div class="view__header">
             <div>
-              <p class="view__eyebrow">Administración</p>
+              <p class="view__eyebrow">Operación</p>
               <h1 class="view__title">Soporte técnico</h1>
-              <p class="view__subtitle">Solicitudes de servicio desde la web</p>
             </div>
           </div>
-          <div class="stats-grid" id="soporte-stats"></div>
-          <div class="panel panel--plain" id="soporte-list"></div>
+          <div class="stats-row">
+            <div class="stats-grid" id="soporte-stats"></div>
+            <div class="stats-row__actions">
+              <button class="btn cotizacion-add-btn" type="button" data-action="nueva-cotizacion-mantencion" aria-label="Nueva cotización de mantención" title="Nueva cotización de mantención">
+                <span data-icon="gear" data-size="16" aria-hidden="true"></span>
+                <span>Cotización de mantención</span>
+              </button>
+            </div>
+          </div>
+          <div class="soporte-mantencion">
+            <div class="soporte-mantencion__head">
+              <span class="soporte-mantencion__title">Solicitudes de soporte</span>
+              <span class="soporte-mantencion__count" id="soporte-count">0</span>
+            </div>
+            <div class="panel panel--plain" id="soporte-list"></div>
+          </div>
+          <div class="soporte-mantencion" id="soporte-mantencion"></div>
         </section>
 
-        <section class="view" data-view="conexiones" id="view-conexiones">
+        <section class="view" data-view="ajustes" id="view-ajustes">
           <div class="view__header">
             <div>
               <p class="view__eyebrow">Sistema</p>
-              <h1 class="view__title">Conexiones</h1>
-              <p class="view__subtitle">Estado del enlace app ↔ web y base de datos</p>
+              <h1 class="view__title">Ajustes</h1>
             </div>
           </div>
-          <div class="view__toolbar">
-            <div class="view__actions">
-              <button class="btn btn--secondary" type="button" data-action="sync-now">
-                <span data-icon="refresh" data-size="16"></span>
-                Sincronizar ahora
-              </button>
-              <button class="btn btn--secondary" type="button" data-action="toggle-autostart">
-                <span data-icon="play" data-size="16"></span>
-                Iniciar con Windows
-              </button>
-              <button class="btn btn--primary" type="button" data-action="check-updates">
-                <span data-icon="refresh" data-size="16"></span>
-                Buscar actualizaciones
-              </button>
-            </div>
-          </div>
-          <div class="panel panel--plain" id="conexiones-list"></div>
+          <div class="panel panel--plain" id="ajustes-list"></div>
         </section>
       </main>
 
       <nav class="bottom-nav" id="bottom-nav" aria-label="Navegación inferior">
-        <button class="bottom-nav__item nav-item nav-item--active" data-view="cotizaciones" type="button">
+        <button class="bottom-nav__item nav-item nav-item--active" data-view="dashboard" type="button">
+          <span class="bottom-nav__icon" aria-hidden="true"><span data-icon="chartBar" data-size="20"></span></span>
+          <span class="bottom-nav__label">Resumen</span>
+        </button>
+        <button class="bottom-nav__item nav-item" data-view="cotizaciones" type="button">
           <span class="bottom-nav__icon" aria-hidden="true"><span data-icon="fileText" data-size="20"></span></span>
           <span class="bottom-nav__label">Cotizaciones</span>
         </button>
         <button class="bottom-nav__item nav-item" data-view="ot" type="button">
           <span class="bottom-nav__icon" aria-hidden="true"><span data-icon="clipboardList" data-size="20"></span></span>
           <span class="bottom-nav__label">OT</span>
-        </button>
-        <button class="bottom-nav__item nav-item" data-view="historial" type="button">
-          <span class="bottom-nav__icon" aria-hidden="true"><span data-icon="history" data-size="20"></span></span>
-          <span class="bottom-nav__label">Historial</span>
         </button>
         <button class="bottom-nav__item" id="bottom-nav-more-btn" type="button" aria-label="Ver más opciones">
           <span class="bottom-nav__icon" aria-hidden="true"><span data-icon="menu" data-size="20"></span></span>

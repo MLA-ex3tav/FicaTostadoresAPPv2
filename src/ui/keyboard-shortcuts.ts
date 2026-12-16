@@ -10,27 +10,37 @@ let initialized = false;
  *  - Ctrl/Cmd + N  → Nueva cotización
  *  - Ctrl/Cmd + R  → Refrescar datos (solicitudes)
  *  - Ctrl/Cmd + U  → Buscar actualizaciones
- *  - Ctrl/Cmd + 1..7 → Navegar a sección
+ *  - Ctrl/Cmd + 1..8 → Navegar a sección
  *  - Escape         → se maneja por cada modal (aquí solo como respaldo)
  *
- * Los atajos se ignoran cuando el foco está en un input/textarea/select para
- * no interferir con la escritura.
+ * Los atajos se ignoran cuando el foco está en un input/textarea/select o
+ * cuando hay un modal abierto.
  */
+
+function hayModalAbierto(): boolean {
+  return Boolean(
+    document.querySelector('[role="dialog"], [aria-modal="true"]'),
+  );
+}
+
 export function initKeyboardShortcuts(): void {
   if (initialized) return;
   initialized = true;
 
   const VIEW_ORDER = [
+    "dashboard",
     "cotizaciones",
     "ot",
-    "historial",
+    "soporte",
     "clientes",
     "productos",
-    "soporte",
-    "conexiones",
+    "catalogos",
+    "ajustes",
   ] as const;
 
   document.addEventListener("keydown", (event) => {
+    if (hayModalAbierto()) return;
+
     const mod = event.ctrlKey || event.metaKey;
     const target = event.target as HTMLElement | null;
     const isTyping = Boolean(
@@ -45,7 +55,7 @@ export function initKeyboardShortcuts(): void {
 
     if (mod && event.key.toLowerCase() === "r") {
       event.preventDefault();
-      void refreshSolicitudes();
+      void refreshSolicitudes({ notifyNoChanges: true });
       return;
     }
 
@@ -55,12 +65,12 @@ export function initKeyboardShortcuts(): void {
       return;
     }
 
-    if (mod && /^[1-7]$/.test(event.key)) {
+    if (mod && /^[1-8]$/.test(event.key)) {
       const index = Number(event.key) - 1;
       const viewId = VIEW_ORDER[index];
       if (viewId) {
         event.preventDefault();
-        navigateTo(viewId);
+        navigateTo(viewId, { focus: true });
       }
       return;
     }

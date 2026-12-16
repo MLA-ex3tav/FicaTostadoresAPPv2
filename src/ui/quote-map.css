@@ -1,0 +1,107 @@
+﻿.quote-map {
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-card);
+  box-shadow: 0 10px 26px -18px rgba(0, 0, 0, 0.55);
+}
+.quote-map__canvas.leaflet-container {
+  height: clamp(220px, 31vh, 330px);
+  background: var(--bg-elevated);
+  font-family: var(--font-sans);
+}
+/* Mapa oscuro: OSM invertido y luego aclarado/rebajado de contraste para que
+   no se vea negro ni con bordes duros. */
+.quote-map .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) saturate(.34) contrast(.62) brightness(1.32) sepia(.16);
+}
+[data-theme="light"] .quote-map .leaflet-tile-pane {
+  filter: saturate(.78) contrast(.93) brightness(.99);
+}
+
+.quote-map .leaflet-bar {
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--bg-card);
+  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.55);
+}
+.quote-map .leaflet-bar a,
+.quote-map .leaflet-bar a:hover {
+  width: 30px;
+  height: 30px;
+  line-height: 30px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  color: var(--text-primary);
+  font: 500 18px/30px var(--font-sans);
+  backdrop-filter: blur(8px);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.quote-map .leaflet-bar a:last-child { border-bottom: 0; }
+.quote-map .leaflet-bar a:hover { background: var(--bg-card-hover); color: var(--accent); }
+.quote-map .leaflet-bar a.leaflet-disabled { color: var(--text-muted); opacity: 0.45; }
+
+.quote-map .leaflet-control-attribution {
+  padding: 2px 7px;
+  border-top-left-radius: 6px;
+  background: color-mix(in srgb, var(--bg-card) 78%, transparent);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.5;
+  backdrop-filter: blur(6px);
+}
+.quote-map .leaflet-control-attribution a { color: var(--text-secondary); }
+
+.quote-map .leaflet-tooltip {
+  padding: 5px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.5);
+  font: 600 11px/1.2 var(--font-sans);
+}
+.quote-map .leaflet-tooltip-top::before { border-top-color: var(--bg-card); }
+
+.quote-map__pin {
+  border-radius: 50%;
+  background: #ff8a3d;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 2px rgba(24, 24, 24, 0.35), 0 3px 8px rgba(0, 0, 0, 0.35);
+}
+.quote-map__pin--client { background: #3f9be8; }
+
+.quote-map .quote-map__distance {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 10px 10px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-card) 86%, transparent);
+  color: var(--text-primary);
+  box-shadow: 0 6px 16px -10px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.quote-map .quote-map__distance span { color: var(--text-secondary); font-weight: 500; }
+.quote-map .quote-map__distance strong { color: var(--text-primary); font-weight: 650; letter-spacing: -0.01em; }
+
+.quote-map__warning {
+  position: absolute;
+  z-index: 450;
+  top: 10px;
+  left: 12px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+}

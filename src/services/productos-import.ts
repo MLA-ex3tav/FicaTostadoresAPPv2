@@ -15,6 +15,88 @@ import type { ProductoUpdateLocal } from "./catalog";
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/**
+ * Serie (código) real de cada producto según la columna SERIE del Excel
+ * "Listado de precios". El JSON convertido trae el id slugificado del código,
+ * pero el campo `serie` del JSON contiene el grupo. Este mapa restaura el
+ * código real del Excel (TPF, TOC, TIM 50KG, TLC 3KG, …) al importar.
+ */
+const SERIE_BY_ID: Record<string, string> = {
+  tpf: "TPF",
+  tcm: "TCM",
+  toc: "TOC",
+  tc: "TC",
+  tsi: "TSI",
+  ti: "TI",
+  tief: "TIEF",
+  recep: "RECEP",
+  "re-enf": "RE_ENF",
+  "re-enf-pal": "RE_ENF_PAL",
+  "toc-ln": "TOC LN",
+  "tc-ln": "TC LN",
+  "ti-ln": "TI LN",
+  "tim-50kg": "TIM 50KG",
+  "tim-100kg": "TIM 100KG",
+  "tim-250kg": "TIM 250KG",
+  "tim-500kg": "TIM 500KG",
+  tima50kg: "TIMA50KG",
+  tima100kg: "TIMA100KG",
+  tima250kg: "TIMA250KG",
+  tima500kg: "TIMA500KG",
+  pa: "PA",
+  pys: "PYS",
+  "pys-a": "PYS_A",
+  sach: "SACH",
+  pysind: "PYSIND",
+  dae: "DAE",
+  cae: "CAE",
+  dyc: "DYC",
+  dycind: "DYCIND",
+  dycinda: "DYCINDA",
+  caea: "CAEA",
+  rev: "REV",
+  pmote: "PMOTE",
+  "tlc-700g": "TLC 700G",
+  "tlc-3kg": "TLC 3KG",
+  "tlc-5kg": "TLC 5KG",
+  "tlc-10kg": "TLC 10KG",
+  "tlc-15kg": "TLC 15KG",
+  "tlc-30kg": "TLC 30KG",
+  "tlc-50kg": "TLC 50KG",
+  mm: "MM",
+  mp: "MP",
+  em: "EM",
+  "mp-inox": "MP_INOX",
+  lt: "LT",
+  cern: "CERN",
+  gra3k: "GRA3K",
+  gra8k: "GRA8K",
+  conf10: "CONF10",
+  conf30: "CONF30",
+  ha: "HA",
+  "ctrl-a": "CTRL_A",
+  "quem-a": "QUEM_A",
+  enf10: "ENF10",
+  sf: "SF",
+  sfct: "SFCT",
+};
+
+/**
+ * Devuelve el código de serie del Excel. A los tostadores de café que incluyen
+ * software (misma serie que su versión sin software, ej. TLC 3KG) se les añade
+ * el sufijo " SW" para diferenciar el producto y que quede una serie única.
+ */
+function serieEfectiva(row: { id: string; serie: string; name?: string }): string {
+  const conocida = SERIE_BY_ID[row.id];
+  const serie = conocida ?? (row.serie || row.id.toUpperCase());
+
+  const nombre = (row.name ?? "").toLowerCase();
+  const incluyeSoftware =
+    /tostad(o|or) para caf/.test(nombre) && /incluye software/.test(nombre);
+
+  return incluyeSoftware ? `${serie} SW` : serie;
+}
+
 export interface ImportRow {
   id?: unknown;
   name?: unknown;
@@ -178,7 +260,7 @@ export function parseImportJson(body: unknown): {
       price,
       capacity,
       group,
-      serie,
+      serie: serieEfectiva({ id, serie, name }),
       technicalDetails,
     });
   }
@@ -229,8 +311,6 @@ export async function importarProductos(
 
       if (row.price !== null) {
         updates.listPrice = row.price;
-        updates.price = row.price;
-        updates.precio = row.price;
       }
 
       const existingDetails = Array.isArray(existing?.technicalDetails)
@@ -262,9 +342,7 @@ export async function importarProductos(
         id: row.id,
         name: row.name,
         catalog: mapping.catalog,
-        catalogo: mapping.catalog,
         category: mapping.category,
-        categoria: mapping.category,
         capacity: row.capacity || undefined,
         description: row.name,
         serie: row.serie,
@@ -273,8 +351,6 @@ export async function importarProductos(
 
       if (row.price !== null) {
         campos.listPrice = row.price;
-        campos.price = row.price;
-        campos.precio = row.price;
       }
 
       const result = await crearProductoCatalogo(campos);

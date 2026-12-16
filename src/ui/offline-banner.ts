@@ -25,13 +25,17 @@ function render(): void {
 
   if (network === "offline") {
     banner.className = "fica-banner fica-banner--offline is-visible";
+    const cambios =
+      pending === 1 ? "1 cambio guardado" : `${pending} cambios guardados`;
     banner.textContent =
       pending > 0
-        ? `Sin conexión · ${pending} cambio(s) guardado(s) localmente. Se enviarán al reconectar.`
+        ? `Sin conexión · ${cambios} localmente. Se enviarán al reconectar.`
         : "Sin conexión · Los cambios se guardan localmente y se enviarán al reconectar.";
   } else if (pending > 0) {
     banner.className = "fica-banner fica-banner--pending is-visible";
-    banner.textContent = `Sincronizando ${pending} cambio(s) guardado(s)…`;
+    const cambios =
+      pending === 1 ? "1 cambio guardado" : `${pending} cambios guardados`;
+    banner.textContent = `Sincronizando ${cambios}…`;
   } else {
     banner.className = "fica-banner";
     banner.textContent = "";

@@ -1,0 +1,10 @@
+.soporte-create .precio-dialog__panel { width: min(640px, calc(100vw - 32px)); }
+.soporte-create__body { padding: 20px 24px 24px; }
+.soporte-create__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.soporte-create__field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.soporte-create__field--wide { grid-column: 1 / -1; }
+.soporte-create__label { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.soporte-create__textarea { min-height: 110px; resize: vertical; }
+@media (max-width: 640px) {
+  .soporte-create__grid { grid-template-columns: minmax(0, 1fr); }
+}

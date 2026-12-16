@@ -131,7 +131,8 @@ export function formatPhoneNumber(raw: string): PhoneFormatResult {
   const digits = stripNonDigits(raw);
 
   if (digits.length === 0) {
-    return { formatted: "", country: null };
+    // El "+" queda siempre visible en el campo de teléfono.
+    return { formatted: "+", country: null };
   }
 
   const country = detectCountry(digits);
@@ -141,7 +142,7 @@ export function formatPhoneNumber(raw: string): PhoneFormatResult {
     return { formatted: `+${country.code} ${local}`.trim(), country };
   }
 
-  return { formatted: digits, country: null };
+  return { formatted: `+${digits}`, country: null };
 }
 
 export function countDigitsBefore(value: string, caret: number): number {

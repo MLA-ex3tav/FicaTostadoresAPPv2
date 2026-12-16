@@ -61,6 +61,27 @@ Además, el SDK cliente de Firebase se usa para lecturas públicas (catálogo
 | **Soporte técnico** | Tickets desde el sitio web en vivo |
 | **Conexiones** | Estado del enlace app ↔ web, Firestore y heartbeat |
 
+### Numeración de cotizaciones y OT
+
+En **Ajustes → General → Numeración** se define desde qué número arrancan los
+nuevos documentos:
+
+- Cotizaciones: `CO 03240`.
+- OT: `OT 1286`, con contador independiente.
+
+Solo permite avanzar y se guarda en la web, por lo que aplica también a la app
+móvil y a la web. Las cotizaciones y OT ya creadas conservan su número.
+
+### Respaldo automático (PC Master)
+
+En **Ajustes → Respaldos** se activa el **PC Master** de un equipo. Ese equipo
+guarda el historial cerrado en SQLite cada 15 minutos y genera una copia JSON
+externa en la carpeta `backups/` (se conservan las últimas 30).
+
+La misma pantalla muestra **en qué equipo está activo PC Master**, consultando
+los heartbeats de todos los dispositivos. Si hay más de uno activo, se muestra
+una advertencia para dejar solo uno.
+
 ## Próximos pasos
 
 Migrar gradualmente el resto de la lógica de `FIcaTostadoresAPP` (SQLite local,

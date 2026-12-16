@@ -1,3 +1,4 @@
+import { devStorageKey } from "../lib/dev-mode";
 /**
  * Caché persistente de PDFs generados usando IndexedDB.
  *
@@ -7,7 +8,7 @@
  * cambió (edición), el fingerprint no coincide y se regenera.
  */
 
-const DB_NAME = "fica-pdf-cache";
+const DB_NAME = devStorageKey("fica-pdf-cache");
 const DB_VERSION = 1;
 const STORE = "pdfs";
 
@@ -97,4 +98,11 @@ export async function deleteCachedPdf(key: string): Promise<void> {
   } catch (error) {
     console.warn("[pdf-cache] No se pudo eliminar de IndexedDB", error);
   }
+}
+
+/** Exportación sin omitir errores de lectura. */
+export async function exportPdfCache(): Promise<Array<Omit<PdfCacheRecord, "blob"> & { base64: string }>> {
+  const records = await withStore<PdfCacheRecord[]>("readonly", store => store.getAll()) as PdfCacheRecord[];
+  const { blobToBase64 } = await import("./document-storage");
+  return Promise.all(records.map(async ({ blob, ...metadata }) => ({ ...metadata, base64: await blobToBase64(blob) })));
 }

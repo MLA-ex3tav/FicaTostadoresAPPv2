@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Fica Tostadores",
-  "version": "0.2.3",
+  "version": "1.0.6",
   "identifier": "com.fica.tostadores",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -39,7 +39,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE3NDZCMDMzQ0Q4MjI0N0QKUldSOUpJTE5NN0JHcHhuQmNMMDRXZjA3bUpja2FvZ0x4RENZWjVEeHAyKy94QkpmSUtQdlBlQWgK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcwNDM3M0I0QzBENEJGNTMKUldSVHY5VEF0SE5EY01oMTdpV3UvMkptRUhxdElkTXVXWUFaL2NkVVAreTdrTUpSMlZHRFBkRnMK",
       "endpoints": [
         "https://github.com/MLA-ex3tav/FicaTostadoresAPPv2/releases/latest/download/latest.json"
       ]

@@ -1,3 +1,5 @@
+mod share;
+mod full_backup;
 use rusqlite::{params, Connection};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -5,16 +7,22 @@ use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use lettre::SmtpTransport;
 
 const DB_FILE: &str = "fica-store.db";
 const KEYRING_SERVICE: &str = "com.fica.tostadores";
 const KEYRING_SECRET: &str = "api_secret";
+const KEYRING_GMAIL: &str = "gmail_app_password";
+const KEYRING_GMAIL_EMAIL: &str = "gmail_email";
 
 /// Store durable local (SQLite con WAL). Sobrevive a cierres forzosos.
 struct Store(Mutex<Connection>);
 
 /// Marca si el cierre de ventana debe permitirse (true = salir de verdad).
 struct QuitState(AtomicBool);
+
+/// Conexión SMTP de Gmail reutilizable (evita el handshake TLS en cada envío).
+struct Mailer(Mutex<Option<(String, SmtpTransport)>>);
 
 fn unix_secs() -> i64 {
     std::time::SystemTime::now()
@@ -211,6 +219,536 @@ fn get_autostart(app: AppHandle) -> Result<bool, String> {
     app.autolaunch().is_enabled().map_err(|e| e.to_string())
 }
 
+/// Deja solo el nombre del archivo (sin rutas ni caracteres reservados) y
+/// limita su longitud. Evita que un nombre como `..\\..\\algo` escriba fuera de
+/// la carpeta destino.
+fn safe_file_name(name: &str, fallback: &str) -> String {
+    let solo_nombre = std::path::Path::new(name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let limpio: String = solo_nombre
+        .chars()
+        .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
+    let recortado = limpio.trim().trim_matches('.').to_string();
+    if recortado.is_empty() {
+        fallback.to_string()
+    } else {
+        recortado.chars().take(120).collect()
+    }
+}
+
+/// Borra exportaciones temporales de más de 7 días (best-effort) para que la
+/// carpeta temp no crezca sin límite.
+fn prune_old_exports(dir: &std::path::Path) {
+    let limite = std::time::SystemTime::now() - std::time::Duration::from_secs(7 * 24 * 3600);
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        if let Ok(modificado) = meta.modified() {
+            if modificado < limite {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+/// Escribe un archivo exportado en la carpeta temporal y devuelve su ruta, para
+/// abrirlo con la aplicación del sistema (Excel / visor de PDF).
+#[tauri::command]
+fn save_export_temp(
+    app: AppHandle,
+    file_name: String,
+    base64_data: String,
+) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    let bytes = B64
+        .decode(base64_data)
+        .map_err(|e| format!("El archivo exportado viene dañado: {e}"))?;
+    let dir = app
+        .path()
+        .temp_dir()
+        .map_err(|e| format!("No se encontró la carpeta temporal: {e}"))?
+        .join("fica-tostadores");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("No se pudo preparar la carpeta temporal: {e}"))?;
+    prune_old_exports(&dir);
+    let file_name = safe_file_name(&file_name, "export.pdf");
+    let path = dir.join(file_name);
+    std::fs::write(&path, bytes)
+        .map_err(|e| format!("No se pudo escribir el archivo temporal: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/* ── PC Master: backup local del historial (SQLite) ── */
+
+const PC_MASTER_KEY: &str = "pc_master_enabled";
+const HISTORIAL_SNAPSHOTS_DIR: &str = "backups";
+const HISTORIAL_SNAPSHOT_LIMIT: usize = 30;
+
+fn ensure_historial_table(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS historial_backup (
+           id TEXT PRIMARY KEY,
+           data TEXT NOT NULL,
+           updated_at INTEGER NOT NULL
+         );",
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Activa o desactiva este PC como "PC Master". Solo el PC Master hace los
+/// respaldos automáticos del historial.
+#[tauri::command]
+fn set_pc_master(state: State<'_, Store>, enabled: bool) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    db_kv_set(&conn, PC_MASTER_KEY, if enabled { "1" } else { "0" })
+}
+
+/// Devuelve si este PC está activado como PC Master.
+#[tauri::command]
+fn get_pc_master(state: State<'_, Store>) -> Result<bool, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    Ok(db_kv_get(&conn, PC_MASTER_KEY)?.map(|v| v == "1").unwrap_or(false))
+}
+
+/// Devuelve la ruta del archivo de backup local (fica-store.db dentro de app_data_dir).
+#[tauri::command]
+fn get_backup_dir(app: AppHandle) -> Result<String, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let db_path = dir.join(DB_FILE);
+    Ok(db_path.to_string_lossy().into_owned())
+}
+
+/// Nombre del equipo (COMPUTERNAME en Windows, HOSTNAME en otros sistemas).
+#[tauri::command]
+fn get_hostname() -> Result<String, String> {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .map(|value| value.trim().to_string())
+        .map_err(|e| e.to_string())
+}
+
+/// Guarda un documento PDF (Cotización u OT) en el directorio de backup de la aplicación
+/// dentro de su respectiva subcarpeta ("Cotizaciones" o "OT").
+#[tauri::command]
+fn save_pdf_document(
+    app: AppHandle,
+    category: String,
+    file_name: String,
+    base64_data: String,
+) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    let bytes = B64
+        .decode(base64_data)
+        .map_err(|e| format!("El PDF {file_name} viene dañado: {e}"))?;
+    let base_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("No se encontró la carpeta de la aplicación: {e}"))?;
+
+    let subfolder = match category.as_str() {
+        "Cotizaciones" | "cotizaciones" | "cotizacion" => "Cotizaciones",
+        "OT" | "ot" | "ots" => "OT",
+        _ => "Documentos",
+    };
+
+    let target_dir = base_dir.join(subfolder);
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("No se pudo crear la carpeta {subfolder}: {e}"))?;
+    let file_name = safe_file_name(&file_name, "documento.pdf");
+    let file_path = target_dir.join(file_name);
+    std::fs::write(&file_path, bytes)
+        .map_err(|e| format!("No se pudo guardar el PDF en {subfolder}: {e}"))?;
+    Ok(file_path.to_string_lossy().into_owned())
+}
+
+/// Devuelve la ruta de la carpeta de una categoría de documentos ("Cotizaciones", "OT" o la raíz de backup).
+#[tauri::command]
+fn get_documents_dir(app: AppHandle, category: Option<String>) -> Result<String, String> {
+    let base_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let target_dir = match category.as_deref() {
+        Some("Cotizaciones") | Some("cotizaciones") => base_dir.join("Cotizaciones"),
+        Some("OT") | Some("ot") => base_dir.join("OT"),
+        Some(other) => base_dir.join(other),
+        None => base_dir,
+    };
+    std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+    Ok(target_dir.to_string_lossy().into_owned())
+}
+
+/// Abre una carpeta (o archivo) con la aplicación predeterminada del sistema.
+/// No pasa por el alcance (ACL) del plugin `opener` del frontend.
+#[tauri::command]
+fn open_folder(path: String) -> Result<(), String> {
+    tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Muestra un archivo o carpeta seleccionado dentro del explorador del sistema.
+#[tauri::command]
+fn reveal_in_folder(path: String) -> Result<(), String> {
+    tauri_plugin_opener::reveal_item_in_dir(std::path::Path::new(&path))
+        .map_err(|e| e.to_string())
+}
+
+/// Escribe una copia JSON externa del historial en la carpeta `backups/` y
+/// conserva solo las últimas 30 copias.
+fn write_historial_snapshot(
+    app: &AppHandle,
+    conn: &Connection,
+) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join(HISTORIAL_SNAPSHOTS_DIR);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    let mut stmt = conn
+        .prepare("SELECT data FROM historial_backup ORDER BY updated_at ASC")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+
+    let mut items = Vec::new();
+    for row in rows {
+        let data = row.map_err(|e| e.to_string())?;
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&data) {
+            items.push(value);
+        }
+    }
+
+    let json = serde_json::to_string_pretty(&items).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("historial-{stamp}.json"));
+    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .map(|name| name.starts_with("historial-") && name.ends_with(".json"))
+                .unwrap_or(false)
+        })
+        .collect();
+
+    files.sort();
+    while files.len() > HISTORIAL_SNAPSHOT_LIMIT {
+        if let Some(oldest) = files.first().cloned() {
+            let _ = std::fs::remove_file(oldest);
+            files.remove(0);
+        }
+    }
+
+    Ok(())
+}
+
+/// Guarda el historial (solicitudes cerradas) en SQLite local. Es idempotente:
+/// se reemplaza cada registro por su id. También crea una copia JSON externa
+/// rotativa. Devuelve el timestamp del backup.
+#[tauri::command]
+fn historial_backup_save(
+    app: AppHandle,
+    state: State<'_, Store>,
+    items: Vec<serde_json::Value>,
+) -> Result<i64, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    ensure_historial_table(&conn)?;
+    let now = unix_secs();
+    for item in items {
+        let id = item
+            .get("id")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string();
+        if id.is_empty() {
+            continue;
+        }
+        let data = serde_json::to_string(&item).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO historial_backup (id, data, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+            params![id, data, now],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    db_kv_set(&conn, "pc_master_last_backup_at", &now.to_string())?;
+    write_historial_snapshot(&app, &conn)?;
+    Ok(now)
+}
+
+/// Devuelve todos los registros del backup local del historial (SQLite).
+/// Se usa para exportar el respaldo a un archivo.
+#[tauri::command]
+fn historial_backup_get(state: State<'_, Store>) -> Result<Vec<serde_json::Value>, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    ensure_historial_table(&conn)?;
+    let mut stmt = conn
+        .prepare("SELECT data FROM historial_backup ORDER BY updated_at ASC")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        let data = row.map_err(|e| e.to_string())?;
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&data) {
+            out.push(value);
+        }
+    }
+    Ok(out)
+}
+
+/// Estadísticas del respaldo local: cantidad de registros y última copia.
+#[tauri::command]
+fn historial_backup_stats(state: State<'_, Store>) -> Result<serde_json::Value, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    ensure_historial_table(&conn)?;
+    let total: i64 = conn
+        .query_row("SELECT COUNT(*) FROM historial_backup", [], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    let last: Option<i64> = db_kv_get(&conn, "pc_master_last_backup_at")?
+        .and_then(|value| value.parse::<i64>().ok());
+    let total = db_kv_get(&conn, "full_backup_total")?.and_then(|value| value.parse::<i64>().ok()).unwrap_or(total);
+    let page_count: i64 = conn
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .unwrap_or(0);
+    let page_size: i64 = conn
+        .query_row("PRAGMA page_size", [], |row| row.get(0))
+        .unwrap_or(0);
+    let size_bytes = page_count.saturating_mul(page_size);
+    Ok(json!({ "total": total, "lastBackupAt": last, "sizeBytes": size_bytes }))
+}
+
+/// Elimina el respaldo local del historial y sus copias externas rotativas.
+#[tauri::command]
+fn historial_backup_clear(app: AppHandle, state: State<'_, Store>) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    ensure_historial_table(&conn)?;
+    conn.execute("DELETE FROM historial_backup", [])
+        .map_err(|e| e.to_string())?;
+    drop(conn);
+
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join(HISTORIAL_SNAPSHOTS_DIR);
+
+    if dir.exists() {
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            let is_snapshot = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(|name| name.starts_with("historial-") && name.ends_with(".json"))
+                .unwrap_or(false);
+
+            if is_snapshot {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn keyring_gmail_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_GMAIL).map_err(|e| e.to_string())
+}
+
+fn keyring_gmail_password() -> Option<String> {
+    keyring_gmail_entry().ok()?.get_password().ok()
+}
+
+fn keyring_gmail_email_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_GMAIL_EMAIL).map_err(|e| e.to_string())
+}
+
+fn keyring_gmail_email() -> Option<String> {
+    keyring_gmail_email_entry().ok()?.get_password().ok()
+}
+
+/// Correo remitente de Gmail configurado (Ajustes).
+#[tauri::command]
+fn get_gmail_email() -> Result<String, String> {
+    Ok(keyring_gmail_email().unwrap_or_default())
+}
+
+#[tauri::command]
+fn set_gmail_email(email: String) -> Result<(), String> {
+    let entry = keyring_gmail_email_entry()?;
+    entry.set_password(&email).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_gmail_email() -> Result<(), String> {
+    let entry = keyring_gmail_email_entry()?;
+    let _ = entry.delete_credential();
+    Ok(())
+}
+
+/// Contraseña de aplicación de Gmail (para enviar correos).
+#[tauri::command]
+fn get_gmail_password() -> Result<String, String> {
+    Ok(keyring_gmail_password().unwrap_or_default())
+}
+
+#[tauri::command]
+fn set_gmail_password(secret: String) -> Result<(), String> {
+    let entry = keyring_gmail_entry()?;
+    entry.set_password(&secret).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_gmail_password() -> Result<(), String> {
+    let entry = keyring_gmail_entry()?;
+    let _ = entry.delete_credential();
+    Ok(())
+}
+
+/// Envía un correo (SMTP Gmail) con adjunto opcional. `from` es el remitente
+/// configurado en Ajustes; `password` puede venir del frontend; si viene vacío
+/// se usa el llavero. La conexión SMTP se reutiliza entre envíos.
+/// ¿El archivo vive dentro de la carpeta permitida (temp o datos de la app)?
+///
+/// Ambos lados se canonicalizan: si el archivo no existe o no se puede
+/// resolver, se rechaza. Comparar rutas sin canonicalizar permitiría colar
+/// `..` y leer fuera de la carpeta.
+fn path_esta_dentro(base: &std::path::Path, candidato: &std::path::Path) -> bool {
+    let Ok(base) = base.canonicalize() else {
+        return false;
+    };
+    let Ok(candidato) = candidato.canonicalize() else {
+        return false;
+    };
+    candidato.starts_with(&base)
+}
+
+#[tauri::command(async)]
+fn send_email(
+    app: AppHandle,
+    state: State<'_, Mailer>,
+    from: String,
+    to: String,
+    subject: String,
+    body: String,
+    attachment_path: Option<String>,
+    password: Option<String>,
+) -> Result<(), String> {
+    use lettre::message::{header::ContentType, Attachment, Mailbox, MultiPart, SinglePart};
+    use lettre::transport::smtp::authentication::Credentials;
+    use lettre::{Message, Transport};
+
+    let from: Mailbox = from
+        .trim()
+        .parse()
+        .map_err(|_| "Correo remitente no configurado o inválido. Configúralo en Ajustes.".to_string())?;
+    let to: Mailbox = to.parse().map_err(|e| format!("Destinatario inválido: {e}"))?;
+
+    let password = password
+        .filter(|p| !p.is_empty())
+        .or_else(keyring_gmail_password)
+        .ok_or_else(|| {
+            "Contraseña de aplicación de Gmail no configurada. Configúrala en Ajustes.".to_string()
+        })?;
+    // Gmail ignora los espacios en las contraseñas de aplicación, pero se limpian
+    // por si quedaron al pegarlas (formato "xxxx xxxx xxxx xxxx").
+    let password = password.replace(' ', "");
+
+    let body_part = SinglePart::builder()
+        .header(ContentType::TEXT_PLAIN)
+        .body(body);
+
+    let message = match attachment_path {
+        Some(path) => {
+            // Solo se adjuntan archivos que la propia app dejó en temp o en su
+            // carpeta de datos; nunca una ruta arbitraria del equipo.
+            let ruta = std::path::PathBuf::from(path.trim());
+            let permitido = [
+                app.path().temp_dir().ok(),
+                app.path().app_data_dir().ok(),
+            ]
+            .iter()
+            .flatten()
+            .any(|base| path_esta_dentro(base, &ruta));
+            if !permitido {
+                return Err(
+                    "El adjunto debe estar en la carpeta temporal o de documentos de la app."
+                        .to_string(),
+                );
+            }
+            let bytes = std::fs::read(&ruta)
+                .map_err(|e| format!("No se pudo leer el adjunto: {e}"))?;
+            let file_name = ruta
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "adjunto.pdf".into());
+            let attachment = Attachment::new(file_name)
+                .body(bytes, ContentType::parse("application/pdf").map_err(|e| e.to_string())?);
+
+            Message::builder()
+                .from(from.clone())
+                .to(to)
+                .subject(subject)
+                .multipart(
+                    MultiPart::mixed()
+                        .singlepart(body_part)
+                        .singlepart(attachment),
+                )
+                .map_err(|e| e.to_string())?
+        }
+        None => Message::builder()
+            .from(from.clone())
+            .to(to)
+            .subject(subject)
+            .singlepart(body_part)
+            .map_err(|e| e.to_string())?,
+    };
+
+    let mut mailer = state.0.lock().map_err(|e| e.to_string())?;
+    // La caché debe distinguir remitente y contraseña: antes solo comparaba la
+    // contraseña, así que al cambiar el correo remitente se seguía usando la
+    // cuenta anterior en la conexión SMTP.
+    let cache_key = format!("{from}|{password}");
+
+    let needs_build = match mailer.as_ref() {
+        Some((stored, _)) => stored != &cache_key,
+        None => true,
+    };
+    if needs_build {
+        let transport = SmtpTransport::relay("smtp.gmail.com")
+            .map_err(|e| format!("No se pudo preparar la conexión con Gmail: {e}"))?
+            .credentials(Credentials::new(from.to_string(), password.clone()))
+            // Evita que un servidor que no responde deje el envío colgado.
+            .timeout(Some(std::time::Duration::from_secs(25)))
+            .build();
+        *mailer = Some((cache_key, transport));
+    }
+
+    let transport = &mailer
+        .as_ref()
+        .ok_or_else(|| "No se pudo preparar la conexión con Gmail.".to_string())?
+        .1;
+    transport
+        .send(&message)
+        .map_err(|e| format!("Gmail rechazó el envío: {e}"))?;
+    Ok(())
+}
+
 fn toggle_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         if window.is_visible().unwrap_or(false) {
@@ -218,6 +756,86 @@ fn toggle_window(app: &AppHandle) {
         } else {
             let _ = window.show();
             let _ = window.set_focus();
+        }
+    }
+}
+
+/// Registra el AppUserModelID (AUMID) de la app en el registro de Windows y
+/// asocia el proceso actual al mismo identificador. Sin esto, el plugin de
+/// notificaciones muestra el toast bajo la identidad de PowerShell cuando la
+/// app se ejecuta sin instalar (dev o exe suelto). Es idempotente y no
+/// requiere permisos de administrador (solo HKCU).
+#[cfg(windows)]
+mod aumid {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+        REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+    use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+
+    fn wide(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn register(identifier: &str, display_name: &str) {
+        // 1) Registra HKCU\Software\Classes\AppUserModelId\<identifier>
+        //    con DisplayName, para que el Centro de notificaciones muestre
+        //    el nombre e icono reales de la app (y no PowerShell).
+        let key_path = wide(&format!(r"Software\Classes\AppUserModelId\{identifier}"));
+        let mut key = HKEY::default();
+        let rc = unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR::from_raw(key_path.as_ptr()),
+                None,
+                None,
+                REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE,
+                None,
+                &mut key,
+                None,
+            )
+        };
+        if rc.is_ok() {
+            let display = wide(display_name);
+            let bytes = display.as_ptr() as *const u8;
+            let byte_len = (display.len() * std::mem::size_of::<u16>()) as u32;
+            unsafe {
+                let _ = RegSetValueExW(
+                    key,
+                    PCWSTR::from_raw(wide("DisplayName").as_ptr()),
+                    None,
+                    REG_SZ,
+                    Some(std::slice::from_raw_parts(bytes, byte_len as usize)),
+                );
+            }
+
+            // Icono del toast: apunta al ejecutable de la app.
+            if let Ok(exe) = std::env::current_exe() {
+                let icon = wide(&exe.to_string_lossy().to_string());
+                let bytes = icon.as_ptr() as *const u8;
+                let byte_len = (icon.len() * std::mem::size_of::<u16>()) as u32;
+                unsafe {
+                    let _ = RegSetValueExW(
+                        key,
+                        PCWSTR::from_raw(wide("Icon").as_ptr()),
+                        None,
+                        REG_SZ,
+                        Some(std::slice::from_raw_parts(bytes, byte_len as usize)),
+                    );
+                }
+            }
+
+            unsafe {
+                let _ = RegCloseKey(key);
+            }
+        }
+
+        // 2) Asocia este proceso al AUMID para que los toasts salgan con la app.
+        let process_id = wide(identifier);
+        unsafe {
+            let _ = SetCurrentProcessExplicitAppUserModelID(PCWSTR::from_raw(process_id.as_ptr()));
         }
     }
 }
@@ -278,21 +896,31 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let conn = open_db(app.handle())
                 .map_err(|e| tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
             app.manage(Store(Mutex::new(conn)));
             app.manage(QuitState(AtomicBool::new(false)));
+            app.manage(Mailer(Mutex::new(None)));
+            #[cfg(windows)]
+            {
+                aumid::register(&app.config().identifier, &app.package_info().name);
+            }
             setup_tray(app.handle())?;
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let quit = window.state::<QuitState>().0.load(Ordering::SeqCst);
-                if !quit {
-                    api.prevent_close();
-                    let _ = window.hide();
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    let quit = window.state::<QuitState>().0.load(Ordering::SeqCst);
+                    if !quit {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
                 }
+                WindowEvent::Resized(_) => {}
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -308,7 +936,30 @@ pub fn run() {
             mark_clean_exit,
             startup_health,
             set_autostart,
-            get_autostart
+            get_autostart,
+            save_export_temp,
+            get_gmail_password,
+            set_gmail_password,
+            clear_gmail_password,
+            get_gmail_email,
+            set_gmail_email,
+            clear_gmail_email,
+            send_email,
+            set_pc_master,
+            get_pc_master,
+            get_backup_dir,
+            full_backup::get_full_backup_dir,
+            full_backup::full_backup_save,
+            share::share_pdf,
+            get_hostname,
+            save_pdf_document,
+            get_documents_dir,
+            open_folder,
+            reveal_in_folder,
+            historial_backup_save,
+            historial_backup_get,
+            historial_backup_stats,
+            historial_backup_clear
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
@@ -317,4 +968,50 @@ pub fn run() {
                 mark_clean_exit_handle(app);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{path_esta_dentro, safe_file_name};
+
+    #[test]
+    fn safe_file_name_quita_rutas_y_caracteres_reservados() {
+        assert_eq!(safe_file_name("../../evil.pdf", "x.pdf"), "evil.pdf");
+        assert_eq!(safe_file_name(r"C:\Users\a\b.pdf", "x.pdf"), "b.pdf");
+        assert_eq!(safe_file_name("a:b*c?.pdf", "x.pdf"), "bc.pdf");
+    }
+
+    #[test]
+    fn safe_file_name_usa_fallback_si_queda_vacio() {
+        assert_eq!(safe_file_name("", "export.pdf"), "export.pdf");
+        assert_eq!(safe_file_name("...", "export.pdf"), "export.pdf");
+    }
+
+    #[test]
+    fn safe_file_name_limita_la_longitud() {
+        let largo = "a".repeat(300);
+        assert_eq!(safe_file_name(&largo, "x.pdf").chars().count(), 120);
+    }
+
+    #[test]
+    fn path_esta_dentro_solo_acepta_archivos_de_la_carpeta() {
+        let base = std::env::temp_dir().join(format!("fica-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let dentro = base.join("ok.pdf");
+        std::fs::write(&dentro, b"x").unwrap();
+        let fuera = base
+            .parent()
+            .unwrap()
+            .join(format!("fuera-{}.pdf", uuid::Uuid::new_v4()));
+        std::fs::write(&fuera, b"x").unwrap();
+
+        assert!(path_esta_dentro(&base, &dentro));
+        assert!(!path_esta_dentro(&base, &fuera));
+        assert!(!path_esta_dentro(&base, &base.join("../no-existe.pdf")));
+        assert!(!path_esta_dentro(&base, &base.join("no-existe.pdf")));
+
+        let _ = std::fs::remove_file(&dentro);
+        let _ = std::fs::remove_file(&fuera);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

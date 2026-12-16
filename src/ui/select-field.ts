@@ -1,6 +1,10 @@
 export interface SelectFieldOption {
   value: string;
   label: string;
+  displayLabel?: string;
+  groupHeader?: boolean;
+  isCatalogHeader?: boolean;
+  indent?: boolean;
 }
 
 export interface SelectField {
@@ -60,18 +64,30 @@ export function createSelectField(config: SelectFieldConfig): SelectField {
   const placeholder = config.placeholder ?? "Seleccionar...";
 
   function render(): void {
-    const current = state.options.find((option) => option.value === state.value);
-    valueEl.textContent = current?.label ?? placeholder;
+    const current = state.options.find((option) => option.value === state.value && !option.groupHeader);
+    valueEl.textContent = current ? (current.displayLabel ?? current.label) : placeholder;
     valueEl.classList.toggle("is-placeholder", !current);
+    root.classList.toggle("has-value", state.value !== "");
 
     menu.innerHTML = "";
 
     for (const option of state.options) {
+      if (option.groupHeader) {
+        const header = document.createElement("div");
+        header.className = "custom-select__group-header";
+        header.textContent = option.label;
+        menu.appendChild(header);
+        continue;
+      }
+
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `custom-select__option${
-        option.value === state.value ? " is-selected" : ""
-      }`;
+      const classes = ["custom-select__option"];
+      if (option.value === state.value) classes.push("is-selected");
+      if (option.isCatalogHeader) classes.push("is-catalog-header");
+      if (option.indent) classes.push("is-indented");
+      button.className = classes.join(" ");
+
       button.setAttribute("role", "option");
       button.setAttribute("aria-selected", String(option.value === state.value));
 
@@ -108,6 +124,11 @@ export function createSelectField(config: SelectFieldConfig): SelectField {
     state.open = !state.open;
     root.classList.toggle("is-open", state.open);
     trigger.setAttribute("aria-expanded", String(state.open));
+    if (state.open) {
+      const rect = trigger.getBoundingClientRect();
+      const isNearRightEdge = rect.left + 240 > window.innerWidth;
+      menu.classList.toggle("is-align-right", isNearRightEdge);
+    }
   }
 
   trigger.addEventListener("click", toggle);

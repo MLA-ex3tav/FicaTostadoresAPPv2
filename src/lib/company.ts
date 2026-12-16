@@ -19,7 +19,7 @@ const STORAGE_KEY = "fica.company.data";
 export const DEFAULT_FICA: CompanyData = {
   name: "EMPRESAS FICA LTDA",
   taxId: "76.683.592-9",
-  address: "SAN RAMON PS39 LTD12-18",
+  address: "SAN RAMON PS39 LTD12-19",
   city: "PADRE LAS CASAS",
   region: "REGION DE LA ARAUCANIA",
   country: "CHILE",
@@ -28,8 +28,8 @@ export const DEFAULT_FICA: CompanyData = {
   email: "administracion@tostadoresfica.cl",
   website: "www.tostadoresfica.cl",
   giro: "FABRICA DE MAQUINARIA PARA FRUTOS SECOS",
-  bankName: "BANCO SCOTIABANK",
-  bankAccount: "CUENTA CORRIENTE 979706529",
+  bankName: "BANCO DE CHILE",
+  bankAccount: "CUENTA CORRIENTE 1440487600",
 };
 
 /** Devuelve los datos guardados o, si no hay nada guardado, los de FICA. */

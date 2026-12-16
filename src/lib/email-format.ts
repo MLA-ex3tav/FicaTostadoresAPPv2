@@ -75,16 +75,36 @@ export function buildEmailSuggestion(
   };
 }
 
+/** Valida un correo electrónico. Un valor vacío se considera válido. */
+export function isValidEmail(value: string): boolean {
+  const text = value.trim();
+  if (!text) return true;
+  if (text.length > 254 || /\s/.test(text)) return false;
+  const parts = text.split("@");
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || local.length > 64) return false;
+  if (!domain || !domain.includes(".")) return false;
+  if (domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) {
+    return false;
+  }
+  return /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(text);
+}
+
 /**
  * Decide si el valor del campo necesita autocompletado de dominio.
  */
 export function needsEmailDomainCompletion(value: string): boolean {
-  const at = value.lastIndexOf("@");
-  if (at === -1) return false;
+  const atMatches = value.match(/@/g);
+  if (!atMatches || atMatches.length !== 1) return false;
+
+  const at = value.indexOf("@");
   const after = value.slice(at + 1);
-  if (after.includes("@")) return false;
   if (after.includes(" ")) return false;
   if (!after) return true;
   const normalized = after.toLowerCase();
-  return EMAIL_DOMAINS.every((domain) => !domain.startsWith(normalized));
+  // Si ya coincide exactamente con un dominio conocido, no requiere autocompletar
+  if (EMAIL_DOMAINS.some((domain) => domain === normalized)) return false;
+  // Requiere autocompletado si coincide con el inicio de alguno de los dominios disponibles
+  return EMAIL_DOMAINS.some((domain) => domain.startsWith(normalized));
 }

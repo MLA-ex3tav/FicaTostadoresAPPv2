@@ -5,6 +5,7 @@ import {
   type Firestore,
 } from "firebase/firestore";
 import { getConfig } from "./config";
+import { isMockActive } from "./dev-mode";
 
 let db: Firestore | null = null;
 let persistenceStarted = false;
@@ -13,8 +14,17 @@ let persistenceStarted = false;
  * Firestore con el SDK cliente (misma config pública que la web).
  * Se usa para lecturas públicas (catálogo). Las solicitudes se leen
  * vía API de la web porque las reglas exigen rol staff.
+ *
+ * En el entorno DEV simulado se bloquea cualquier acceso: todo debe pasar
+ * por el backend local para no consumir lecturas ni escrituras de Firebase.
  */
 export function getDb(): Firestore {
+  if (isMockActive()) {
+    throw new Error(
+      "Firestore está deshabilitado en el entorno DEV simulado; usa el backend local.",
+    );
+  }
+
   if (!db) {
     const { firebase } = getConfig();
     const app = getApps()[0] ?? initializeApp(firebase);

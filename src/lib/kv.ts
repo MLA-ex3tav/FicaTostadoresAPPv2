@@ -1,3 +1,4 @@
+import { devStorageKey } from "./dev-mode";
 import { invoke, isTauri } from "./runtime";
 
 /**
@@ -6,14 +7,26 @@ import { invoke, isTauri } from "./runtime";
  * Los datos sobreviven cierres forzosos y borrados del almacén de la webview.
  */
 
-const LS_PREFIX = "fica-kv:";
+const DATA_PREFIX = devStorageKey("");
+const LS_PREFIX = "fica-kv:" + DATA_PREFIX;
+
+function getStorage(): Storage | null {
+  try {
+    if (typeof localStorage !== "undefined") return localStorage;
+    if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export async function kvGet(key: string): Promise<string | null> {
   if (isTauri()) {
-    return (await invoke<string | null>("kv_get", { key })) ?? null;
+    return (await invoke<string | null>("kv_get", { key: DATA_PREFIX + key })) ?? null;
   }
+  const storage = getStorage();
   try {
-    return localStorage.getItem(LS_PREFIX + key);
+    return storage ? storage.getItem(LS_PREFIX + key) : null;
   } catch {
     return null;
   }
@@ -21,11 +34,12 @@ export async function kvGet(key: string): Promise<string | null> {
 
 export async function kvSet(key: string, value: string): Promise<void> {
   if (isTauri()) {
-    await invoke<void>("kv_set", { key, value });
+    await invoke<void>("kv_set", { key: DATA_PREFIX + key, value });
     return;
   }
+  const storage = getStorage();
   try {
-    localStorage.setItem(LS_PREFIX + key, value);
+    storage?.setItem(LS_PREFIX + key, value);
   } catch {
     /* sin almacenamiento disponible */
   }
@@ -33,11 +47,13 @@ export async function kvSet(key: string, value: string): Promise<void> {
 
 export async function kvRemove(key: string): Promise<string | null> {
   if (isTauri()) {
-    return (await invoke<string | null>("kv_remove", { key })) ?? null;
+    return (await invoke<string | null>("kv_remove", { key: DATA_PREFIX + key })) ?? null;
   }
+  const storage = getStorage();
   try {
-    const value = localStorage.getItem(LS_PREFIX + key);
-    localStorage.removeItem(LS_PREFIX + key);
+    if (!storage) return null;
+    const value = storage.getItem(LS_PREFIX + key);
+    storage.removeItem(LS_PREFIX + key);
     return value;
   } catch {
     return null;
@@ -46,15 +62,18 @@ export async function kvRemove(key: string): Promise<string | null> {
 
 export async function kvList(prefix: string): Promise<Array<[string, string]>> {
   if (isTauri()) {
-    return await invoke<Array<[string, string]>>("kv_list", { prefix });
+    const rows = await invoke<Array<[string, string]>>("kv_list", { prefix: DATA_PREFIX + prefix });
+    return rows.map(([key, value]) => [key.slice(DATA_PREFIX.length), value]);
   }
+  const storage = getStorage();
+  if (!storage) return [];
   try {
     const out: Array<[string, string]> = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
       if (!key) continue;
       if (key.startsWith(LS_PREFIX + prefix)) {
-        const value = localStorage.getItem(key);
+        const value = storage.getItem(key);
         if (value !== null) {
           out.push([key.slice(LS_PREFIX.length), value]);
         }

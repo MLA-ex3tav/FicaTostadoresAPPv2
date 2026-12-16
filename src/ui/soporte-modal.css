@@ -1,0 +1,25 @@
+.soporte-modal .soporte-modal__panel { width: min(760px, calc(100vw - 32px)); border-radius: 10px; background: var(--bg-card); }
+.soporte-modal .soporte-modal__header { padding: 24px; background: transparent; align-items: flex-start; }
+.soporte-modal .soporte-modal__icon { background: transparent; border: 0; color: var(--text-muted); width: 24px; border-radius: 0; }
+.soporte-modal .soporte-modal__title { font-size: 20px; font-weight: 600; letter-spacing: -.025em; }
+.soporte-modal .soporte-modal__subtitle { margin-top: 8px; font-size: 12px; }
+.soporte-modal .soporte-modal__body { padding: 24px; gap: 26px; }
+.soporte-modal .soporte-modal__section { padding: 0 0 24px; border-bottom: 1px solid var(--border-subtle); }
+.soporte-modal .soporte-modal__section:last-child { border-bottom: 0; padding-bottom: 0; }
+.soporte-modal .soporte-modal__card { background: transparent; border: 0; border-radius: 0; padding: 4px 0; }
+.soporte-modal .soporte-modal__card-label, .soporte-modal .soporte-modal__section-title { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
+.soporte-modal .soporte-modal__card-val { margin-top: 9px; font-size: 14px; color: var(--text-primary); overflow-wrap: anywhere; }
+.soporte-modal .soporte-modal__cat-badge { background: transparent; padding: 0; border: 0; color: var(--text-primary); font-weight: 500; }
+.soporte-modal .soporte-modal__message-box { background: var(--bg-hover); border: 0; border-radius: 6px; padding: 18px; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
+.soporte-modal .soporte-modal__card-val--highlight { color: var(--accent); }
+.soporte-modal .soporte-modal__cat-badge { color: var(--accent); }
+.soporte-modal .soporte-modal__client-item:first-child .soporte-modal__client-val { color: var(--accent); }
+.soporte-modal .soporte-modal__client-grid { gap: 14px; background: transparent; border: 0; padding: 0; }
+.soporte-modal .soporte-modal__client-val { overflow-wrap: anywhere; }
+.soporte-modal .soporte-modal__footer { padding: 16px 24px; background: transparent; gap: 16px; flex-wrap: wrap; }
+.soporte-modal .soporte-modal__footer .btn { border: none; border-radius: 6px; background: transparent; color: var(--text-secondary); min-height: 34px; font-weight: 500; box-shadow: none; }
+.soporte-modal .soporte-modal__footer .btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.soporte-modal .soporte-modal__footer svg { display: block; flex-shrink: 0; }
+.soporte-modal [data-action="whatsapp"] svg { color: var(--success); }
+.soporte-modal [data-action="resolver"] svg { color: var(--success); }
+@media (max-width: 540px) { .soporte-modal .soporte-modal__grid-2 { grid-template-columns: 1fr; gap: 18px; } .soporte-modal .soporte-modal__header, .soporte-modal .soporte-modal__body { padding: 18px; } .soporte-modal .soporte-modal__footer-left, .soporte-modal .soporte-modal__footer-right { flex-wrap: wrap; } }

@@ -12,10 +12,25 @@ dist
 dist-ssr
 *.local
 
-# Variables de entorno (secretos)
+# Variables de entorno (secretos) — la plantilla sí se versiona
 .env
-.env.production
-.env.local
+.env.*
+!.env.example
+
+# Claves y credenciales
+*.pem
+*.jks
+*.keystore
+*.p12
+*.pfx
+google-services.json
+firebase-service-account.json
+*-firebase-adminsdk-*.json
+*service-account*.json
+*credentials*.json
+id_rsa*
+*.p8
+.npmrc
 
 # Editor directories and files
 .vscode/*

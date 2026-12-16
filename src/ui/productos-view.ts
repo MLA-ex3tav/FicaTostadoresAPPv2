@@ -1,101 +1,86 @@
+import { renderLoadingState } from "./loading-state";
+import { createTabSlider } from "./tab-slider";
+import "./precio-editor.css";
 import {
   actualizarProductoCatalogo,
   crearProductoCatalogo,
   eliminarProductoCatalogo,
   getCatalogo,
   getPrecioLocal,
+  getPrecioUsdLocal,
+  getPrecioUsdVariacion,
+  getPrecioVariacion,
+  getProductDateMs,
+  getVariaciones,
   loadCatalogo,
   setPrecioLocal,
+  setPrecioUsdLocal,
   startCatalogoLive,
   subscribeCatalogo,
   syncAllPreciosToServer,
   type ProductoCatalogo,
   type ProductoUpdateLocal,
+  type ProductoVariacion,
+  type PriceSyncResult,
 } from "../services/catalog";
+import { eliminarImagenesProducto } from "../lib/web-api";
 import {
-  importarProductos,
-  parseImportJson,
-  previewImportacion,
-} from "../services/productos-import";
+  exportarExcel,
+  exportarJson,
+  exportarPdf,
+  importarExcel,
+  importarJson,
+} from "./productos-io";
 import { renderIcon } from "./icons";
 import { showToast } from "./toast";
 import { openContextMenu, type ContextMenuItem } from "./context-menu";
+import { attachMiddleDelete } from "./middle-delete";
+import { attachSelectableRow, setBulkActions, toastResumenBulk, getSelectedRows, borrarSeleccionados } from "./multi-select";
 import { showConfirmDialog } from "./confirm-dialog";
+import { trapFocus } from "./focus-trap";
 import { PRODUCT_COLORS } from "../lib/product-colors";
 import { loadCatalogConfig } from "../services/catalog-config";
-import { procesarImagenSubida } from "./image-editor";
+import { prepararImagenLocal, subirImagenPreparada } from "./image-editor";
+import { abrirHistorialProducto } from "./productos-history";
+import { editarPreciosVariaciones } from "./productos-precios";
+import {
+  capitalizeFirst,
+  catalogoLabel,
+  escapeHtml,
+  formatPrecio,
+  formatPrecioUsd,
+  formatUsdInput,
+  formatVisualLabel,
+  matchesQuery,
+  parseUsdInput,
+  productCatalog,
+  productCategory,
+  productCategoryRaw,
+  productName,
+  SIN_CATEGORIA_LABEL,
+} from "./productos-format";
 import {
   createSelectField,
   type SelectField,
   type SelectFieldOption,
 } from "./select-field";
 import { conLoader } from "./loader";
+import { renderRowsChunked, scrollActualContenido } from "./chunk-render";
+import { animateModalIn, animateModalOut } from "./motion";
+import { sortNewestFirst } from "../lib/recency";
 
-function escapeHtml(value: unknown): string {
-  const entities: Record<string, string> = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  };
-  return String(value ?? "").replace(/[&<>"']/g, (char) => entities[char] ?? char);
-}
+type SortKey = "serie" | "nombre" | "catalogo" | "categoria" | "precio";
 
-function formatPrecio(valor: number): string {
-  return new Intl.NumberFormat("es-CL", {
-    style: "currency",
-    currency: "CLP",
-    maximumFractionDigits: 0,
-  }).format(valor);
-}
-
-function catalogoLabel(product: ProductoCatalogo): string {
-  const raw = product.catalog ?? product.catalogo ?? product.catalogue;
-  if (typeof raw === "string" && raw.trim()) {
-    return raw.trim();
-  }
-  return "—";
-}
-
-function matchesQuery(product: ProductoCatalogo, query: string): boolean {
-  if (!query) return true;
-
-  const haystack = [
-    product.name,
-    product.modelo,
-    product.catalog,
-    product.catalogo,
-    product.categoria,
-    product.category,
-    product.id,
-  ]
-    .map((value) => String(value ?? "").toLowerCase())
-    .join(" ");
-
-  return haystack.includes(query);
-}
-
-function productName(p: ProductoCatalogo): string {
-  return p.name ?? p.modelo ?? "Sin nombre";
-}
-
-function productCatalog(p: ProductoCatalogo): string {
-  return catalogoLabel(p);
-}
-
-function productCategory(p: ProductoCatalogo): string {
-  return p.categoria ?? p.category ?? "—";
-}
-
-type SortKey = "nombre" | "catalogo" | "categoria";
-
-function sortValue(p: ProductoCatalogo, key: SortKey): string {
+function sortValue(p: ProductoCatalogo, key: SortKey): string | number {
   switch (key) {
+    case "serie":
+      return String(p.serie ?? "");
     case "catalogo":
       return productCatalog(p);
     case "categoria":
       return productCategory(p);
+    case "precio":
+      return getPrecioLocal(p);
     case "nombre":
     default:
       return productName(p);
@@ -107,10 +92,15 @@ function sortProducts(
   key: SortKey | null,
   dir: "asc" | "desc",
 ): ProductoCatalogo[] {
-  if (!key) return productos;
+  if (!key) return sortNewestFirst(productos, getProductDateMs);
   const direction = dir === "asc" ? 1 : -1;
   return [...productos].sort((a, b) => {
-    const cmp = sortValue(a, key).localeCompare(sortValue(b, key), "es");
+    const va = sortValue(a, key);
+    const vb = sortValue(b, key);
+    if (typeof va === "number" && typeof vb === "number") {
+      return (va - vb) * direction;
+    }
+    const cmp = String(va).localeCompare(String(vb), "es");
     return cmp * direction;
   });
 }
@@ -118,34 +108,30 @@ function sortProducts(
 async function loadCategoriaOptions(): Promise<
   { id: string; label: string; catalogId: string }[]
 > {
-  if (categoriaOptionsCache) return categoriaOptionsCache;
   try {
     const config = await loadCatalogConfig();
-    categoriaOptionsCache = config.categories.map((c) => ({
+    return config.categories.map((c) => ({
       id: c.id,
       label: c.label,
       catalogId: c.catalogId,
     }));
   } catch {
-    categoriaOptionsCache = [];
+    return [];
   }
-  return categoriaOptionsCache;
 }
 
 async function loadCatalogoOptions(): Promise<
   { id: string; label: string }[]
 > {
-  if (catalogoOptionsCache) return catalogoOptionsCache;
   try {
     const config = await loadCatalogConfig();
-    catalogoOptionsCache = config.catalogs.map((c) => ({
+    return config.catalogs.map((c) => ({
       id: c.id,
       label: c.label,
     }));
   } catch {
-    catalogoOptionsCache = [];
+    return [];
   }
-  return catalogoOptionsCache;
 }
 
 let hasLoaded = false;
@@ -153,35 +139,64 @@ let syncing = false;
 let searchQuery = "";
 let catalogoFiltro = "";
 let categoriaFiltro = "";
-let sortKey: "nombre" | "catalogo" | "categoria" | null = null;
+let sortKey: "serie" | "nombre" | "catalogo" | "categoria" | "precio" | null = null;
 let sortDir: "asc" | "desc" = "asc";
-let catalogoOptionsCache: { id: string; label: string }[] | null = null;
-let categoriaOptionsCache:
-  | { id: string; label: string; catalogId: string }[]
-  | null = null;
+
+/** Bucket de productos sin categoría en los filtros. */
+const SIN_CATEGORIA_FILTER = "__sin_categoria__";
+/** Categorías de la config, cacheadas para resolver id↔label al filtrar. */
+let categoriasCache: { id: string; label: string; catalogId: string }[] = [];
 
 function productRow(p: ProductoCatalogo): string {
-  const nombre = escapeHtml(p.name ?? p.modelo ?? "Sin nombre");
-  const catalogo = escapeHtml(catalogoLabel(p));
-  const categoria = escapeHtml(p.categoria ?? p.category ?? "—");
+  const nombre = escapeHtml(capitalizeFirst(p.name ?? p.modelo ?? "Sin nombre"));
+  const serie = escapeHtml(p.serie ?? "");
+  const catalogo = escapeHtml(formatVisualLabel(catalogoLabel(p)));
+  const categoria = escapeHtml(formatVisualLabel(productCategory(p)));
   const precio = getPrecioLocal(p);
+  const precioUsd = getPrecioUsdLocal(p);
+  const variaciones = getVariaciones(p);
+
+  const precioHtml =
+    variaciones.length > 0
+      ? `
+      <span class="producto-precios">
+        ${variaciones
+          .map((variacion, idx) => {
+            const vPrice = getPrecioVariacion(p, variacion.id);
+            const vPriceUsd = getPrecioUsdVariacion(p, variacion.id);
+            return `
+              <span class="producto-precios__item" data-variacion-id="${escapeHtml(variacion.id)}" data-variacion-name="${escapeHtml(variacion.name)}" data-variacion-idx="${idx}">
+                <span class="producto-precios__label">${escapeHtml(variacion.name)}</span>
+                <span class="producto-precios__prices${vPriceUsd > 0 ? "" : " producto-precios__prices--usd-missing"}">
+                  <span class="producto-precios__value producto-precios__value--usd">${vPriceUsd > 0 ? formatPrecioUsd(vPriceUsd) : '<span class="precio-usd-vacio">No configurado</span>'}</span>
+                  <span class="producto-precios__value">${formatPrecio(vPrice)}</span>
+                </span>
+              </span>`;
+          })
+          .join("")}
+      </span>`
+      : `<span class="product-price-stack${precioUsd > 0 ? "" : " product-price-stack--usd-missing"}">
+          <span class="product-price product-price--usd">${precioUsd > 0 ? formatPrecioUsd(precioUsd) : '<span class="precio-usd-vacio">No configurado</span>'}</span>
+          <span class="product-price">${formatPrecio(precio)}</span>
+        </span>`;
 
   return `<tr data-id="${escapeHtml(p.id)}">
-        <td><strong>${nombre}</strong></td>
-        <td>${catalogo}</td>
-        <td>${categoria}</td>
+        <td><span class="cell-muted">${escapeHtml(serie || "—")}</span></td>
+        <td><span class="cell-muted">${catalogo}</span></td>
+        <td title="${categoria}"><span class="cell-muted">${categoria}</span></td>
         <td>
-          <div class="price-display">
-            <span class="product-price">${formatPrecio(precio)}</span>
-            <span class="cell-muted">CLP · click derecho para editar producto/precio</span>
-          </div>
+          <strong title="${nombre}">${nombre}</strong>
+        </td>
+        <td class="product-price-cell">
+          ${precioHtml}
         </td>
       </tr>`;
 }
 
-function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): void {
+async function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): Promise<void> {
   const tbody = panel.querySelector<HTMLTableSectionElement>("tbody");
   if (!tbody) return;
+  const scrollTop = scrollActualContenido();
 
   const query = searchQuery.trim().toLowerCase();
   let filtered = productos.filter((product) => matchesQuery(product, query));
@@ -193,19 +208,52 @@ function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): void {
   }
 
   if (categoriaFiltro) {
-    filtered = filtered.filter(
-      (product) => productCategory(product) === categoriaFiltro,
-    );
+    filtered = filtered.filter((product) => {
+      const raw = productCategoryRaw(product);
+      if (categoriaFiltro === SIN_CATEGORIA_FILTER) return raw === "";
+      const def = categoriasCache.find((c) => c.id === categoriaFiltro);
+      return raw === categoriaFiltro || (def ? raw === def.label : false);
+    });
   }
 
   filtered = sortProducts(filtered, sortKey, sortDir);
 
-  tbody.innerHTML =
-    filtered.length === 0
-      ? `<tr><td colspan="4" class="cell-muted">No hay productos que coincidan con “${escapeHtml(searchQuery)}”.</td></tr>`
-      : filtered.map(productRow).join("");
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" class="cell-muted">No hay productos que coincidan con “${escapeHtml(searchQuery)}”.</td></tr>`;
+    return;
+  }
+
+  const rows = filtered.map(productRow);
+  const completado = await renderRowsChunked(tbody, rows, 50, scrollTop);
+  if (!completado) return;
 
   tbody.querySelectorAll<HTMLTableRowElement>("tr[data-id]").forEach((row) => {
+    row.addEventListener("click", (event) => {
+      if (event.shiftKey || event.ctrlKey) return; // selección múltiple
+      const id = row.dataset.id;
+      if (!id) return;
+
+      const product = productos.find((entry) => entry.id === id);
+      if (!product) return;
+
+      event.preventDefault();
+      void editarPreciosVariaciones(product);
+    });
+
+    attachMiddleDelete(row, () => {
+      const id = row.dataset.id;
+      if (!id) return;
+      const product = productos.find((entry) => entry.id === id);
+      if (product) void borrarProducto(product);
+    });
+
+    attachSelectableRow(row, () => {
+      const id = row.dataset.id;
+      if (!id) return;
+      const product = productos.find((entry) => entry.id === id);
+      if (product) void ejecutarBorradoProducto(product);
+    });
+
     row.addEventListener("contextmenu", (event) => {
       const id = row.dataset.id;
       if (!id) return;
@@ -216,6 +264,43 @@ function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): void {
       event.preventDefault();
       event.stopPropagation();
 
+      // Si hay varios productos seleccionados, el menú muestra las mismas
+      // opciones masivas que la barra inferior.
+      const seleccionados = getSelectedRows();
+      if (seleccionados.length > 1) {
+        const seleccionadosIds = seleccionados
+          .map((row) => row.dataset.id)
+          .filter((id): id is string => Boolean(id));
+        const seleccionadosProductos = productos.filter((entry) =>
+          seleccionadosIds.includes(entry.id),
+        );
+
+        openContextMenu({
+          x: event.clientX,
+          y: event.clientY,
+          items: [
+            {
+              label: `Asignar catálogo/categoría (${seleccionados.length})`,
+              icon: "box",
+              onClick: () => void asignarCatalogoCategoriaMasivo(seleccionados),
+            },
+            {
+              label: `Agregar variación (${seleccionados.length})`,
+              icon: "box",
+              onClick: () => void agregarVariaciones(seleccionadosProductos),
+            },
+            { separator: true },
+            {
+              label: `Borrar (${seleccionados.length})`,
+              icon: "close",
+              danger: true,
+              onClick: () => void borrarSeleccionados(),
+            },
+          ],
+        });
+        return;
+      }
+
       const menuItems: ContextMenuItem[] = [
         {
           label: "Editar producto",
@@ -224,8 +309,24 @@ function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): void {
         },
         {
           label: "Editar precio",
-          icon: "gear",
-          onClick: () => void editarPrecio(product),
+          icon: "dollarSign",
+          onClick: () => void editarPreciosVariaciones(product),
+        },
+        {
+          label: "Historial del producto",
+          icon: "history",
+          onClick: () => void abrirHistorialProducto(product),
+        },
+        { separator: true },
+        {
+          label: "Asignar catálogo/categoría",
+          icon: "box",
+          onClick: () => void asignarCatalogoCategoriaMasivo([row]),
+        },
+        {
+          label: "Agregar variación",
+          icon: "box",
+          onClick: () => void agregarVariaciones([product]),
         },
         { separator: true },
         {
@@ -239,24 +340,154 @@ function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): void {
       openContextMenu({ x: event.clientX, y: event.clientY, items: menuItems });
     });
   });
+
+  // Acción masiva de la barra de selección (y del menú contextual múltiple).
+  setBulkActions("productos", [
+    {
+      label: "Asignar catálogo/categoría",
+      primary: true,
+      onClick: (rows) => void asignarCatalogoCategoriaMasivo(rows),
+    },
+    {
+      label: "Agregar variación",
+      onClick: (rows) => {
+        const ids = rows.map((row) => row.dataset.id).filter((id): id is string => Boolean(id));
+        const targets = getCatalogo().filter((entry) => ids.includes(entry.id));
+        void agregarVariaciones(targets);
+      },
+    },
+  ]);
 }
 
-async function editarPrecio(product: ProductoCatalogo): Promise<void> {
-  const actual = getPrecioLocal(product);
-  const nuevo = await promptNuevoPrecio(
-    actual,
-    product.name ?? product.modelo ?? "Producto",
-  );
-  if (nuevo === null) return;
+function promptCatalogoCategoria(
+  catalogs: { id: string; label: string }[],
+  categories: { id: string; label: string; catalogId: string }[],
+  count: number,
+): Promise<{ catalogId: string; categoryId: string } | null> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "precio-dialog";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "Asignar catálogo y categoría");
 
-  setPrecioLocal(product.id, nuevo);
 
-  showToast({
-    title: "Precio actualizado",
-    message: `${product.name ?? product.modelo ?? "Producto"} → ${formatPrecio(nuevo)}. Sincronizado con Firebase.`,
-    tone: "success",
-    icon: "gear",
+    overlay.innerHTML = `
+      <div class="precio-dialog__panel">
+        <header class="precio-dialog__header">
+          <div class="precio-dialog__icon" aria-hidden="true">${renderIcon("box", { size: 20 })}</div>
+          <div class="precio-dialog__head">
+            <h3 class="precio-dialog__title">Asignar catálogo y categoría</h3>
+            <p class="precio-dialog__product">${count} producto${count === 1 ? "" : "s"} seleccionado${count === 1 ? "" : "s"}</p>
+          </div>
+          <button type="button" class="app-close-btn precio-dialog__close" data-bulk-cancel aria-label="Cerrar" title="Cerrar">
+            ${renderIcon("x", { size: 18 })}
+          </button>
+        </header>
+
+        <div class="precio-dialog__body">
+          <div class="precio-dialog__field">
+            <label class="precio-dialog__label">Catálogo</label>
+            <div data-bulk-catalogo-wrap></div>
+          </div>
+          <div class="precio-dialog__field">
+            <label class="precio-dialog__label">Categoría</label>
+            <div data-bulk-categoria-wrap></div>
+          </div>
+        </div>
+
+        <footer class="precio-dialog__footer">
+          <button type="button" class="btn btn--secondary" data-bulk-cancel>Cancelar</button>
+          <button type="button" class="btn btn--primary" data-bulk-ok>Aplicar</button>
+        </footer>
+      </div>
+    `;
+
+    const getCatOptions = (catId: string) => [
+      { value: "", label: SIN_CATEGORIA_LABEL },
+      ...categories
+        .filter((c) => c.catalogId === catId)
+        .map((c) => ({ value: c.id, label: c.label })),
+    ];
+
+    const initialCatalogId = catalogs[0]?.id ?? "";
+    const initialCategoryOptions = getCatOptions(initialCatalogId);
+
+    const catalogoField = createSelectField({
+      options: catalogs.map((c) => ({ value: c.id, label: c.label })),
+      value: initialCatalogId,
+      ariaLabel: "Catálogo",
+      onChange: (catId) => {
+        const newCatOpts = getCatOptions(catId);
+        categoriaField.setOptions(newCatOpts);
+        categoriaField.setValue(newCatOpts[0]?.value ?? "", true);
+      },
+    });
+
+    const categoriaField = createSelectField({
+      options: initialCategoryOptions,
+      value: initialCategoryOptions[0]?.value ?? "",
+      ariaLabel: "Categoría",
+      onChange: () => {},
+    });
+
+    overlay.querySelector("[data-bulk-catalogo-wrap]")?.appendChild(catalogoField.root);
+    overlay.querySelector("[data-bulk-categoria-wrap]")?.appendChild(categoriaField.root);
+
+    const close = (result: { catalogId: string; categoryId: string } | null): void => {
+      catalogoField.destroy();
+      categoriaField.destroy();
+      void animateModalOut(overlay, ".precio-dialog__panel").then(() => overlay.remove());
+      document.removeEventListener("keydown", onKey);
+      resolve(result);
+    };
+
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") close(null);
+    };
+    document.addEventListener("keydown", onKey);
+
+    overlay
+      .querySelectorAll<HTMLButtonElement>("[data-bulk-cancel]")
+      .forEach((btn) => btn.addEventListener("click", () => close(null)));
+    overlay
+      .querySelector<HTMLButtonElement>("[data-bulk-ok]")
+      ?.addEventListener("click", () =>
+        close({
+          catalogId: catalogoField.getValue(),
+          categoryId: categoriaField.getValue(),
+        }),
+      );
+
+    document.body.appendChild(overlay);
+    animateModalIn(overlay, ".precio-dialog__panel");
   });
+}
+
+/** Asigna catálogo y categoría a los productos seleccionados (selección múltiple). */
+async function asignarCatalogoCategoriaMasivo(rows: HTMLElement[]): Promise<void> {
+  const ids = rows.map((row) => row.dataset.id).filter((id): id is string => Boolean(id));
+  if (ids.length === 0) return;
+
+  const [catalogs, categories] = await Promise.all([
+    loadCatalogoOptions(),
+    loadCategoriaOptions(),
+  ]);
+
+  const seleccion = await promptCatalogoCategoria(catalogs, categories, ids.length);
+  if (!seleccion) return;
+
+  const results = await Promise.all(
+    ids.map(async (id) => {
+      const res = await actualizarProductoCatalogo(id, {
+        catalog: seleccion.catalogId,
+        category: seleccion.categoryId,
+      });
+      return res.ok;
+    }),
+  );
+
+  toastResumenBulk("producto", "productos", "actualizado", "actualizados", results);
 }
 
 async function borrarProducto(product: ProductoCatalogo): Promise<void> {
@@ -265,27 +496,62 @@ async function borrarProducto(product: ProductoCatalogo): Promise<void> {
   const confirmado = await showConfirmDialog({
     title: "¿Borrar producto?",
     message: `Se eliminará del catálogo “${nombre}” y dejará de estar disponible en la web y la app móvil. Esta acción no se puede deshacer.`,
-    confirmText: "Borrar",
+    confirmText: "Sí, eliminar",
     cancelText: "Cancelar",
     tone: "danger",
   });
   if (!confirmado) return;
 
+  await ejecutarBorradoProducto(product);
+}
+
+/** Extrae las URLs de imagen de un producto para limpiar el Blob al borrarlo. */
+function urlsDeImagenes(product: ProductoCatalogo): string[] {
+  const urls = new Set<string>();
+  const images = Array.isArray(product.images) ? product.images : [];
+
+  for (const image of images) {
+    if (typeof image === "string") {
+      if (image.trim()) urls.add(image.trim());
+      continue;
+    }
+    if (!image || typeof image !== "object") continue;
+
+    const record = image as Record<string, unknown>;
+    for (const key of ["carousel", "product"]) {
+      const entry = record[key];
+      const src =
+        typeof entry === "string"
+          ? entry
+          : entry && typeof entry === "object"
+            ? (entry as Record<string, unknown>).src
+            : null;
+      if (typeof src === "string" && src.trim()) urls.add(src.trim());
+    }
+  }
+
+  return [...urls];
+}
+
+/** Borrado sin confirmación (usado por el borrado múltiple). */
+async function ejecutarBorradoProducto(product: ProductoCatalogo): Promise<void> {
   const result = await conLoader(
     eliminarProductoCatalogo(product.id),
     "Eliminando producto…",
   );
-  if (result.ok) {
-    showToast({
-      title: "Producto borrado",
-      message: `“${nombre}” fue eliminado del catálogo.`,
-      tone: "success",
-    });
-  } else {
+  if (!result.ok) {
     showToast({
       title: "Error al borrar",
       message: result.error ?? "No se pudo eliminar el producto.",
       tone: "error",
+    });
+    return;
+  }
+
+  const urls = urlsDeImagenes(product);
+  if (urls.length > 0) {
+    void eliminarImagenesProducto(urls).catch(() => {
+      /* la limpieza de imágenes no debe bloquear el borrado */
     });
   }
 }
@@ -307,7 +573,6 @@ async function promptEditarProducto(
   esNuevo = false,
 ): Promise<ProductoUpdateLocal | null> {
   const nombre = asString(product.name ?? product.modelo);
-  const modelo = asString(product.modelo);
   const serie = asString(product.serie);
   const catalogoActual = catalogoLabel(product);
   const categoria = asString(product.categoria ?? product.category);
@@ -321,11 +586,9 @@ async function promptEditarProducto(
   const isOutOfStock = asBoolean(product.isOutOfStock);
   const disableColors = asBoolean(product.disableColors);
   const disabledColors = asStringArray(product.disabledColors);
-  const isPromo = asBoolean(product.isPromo);
-  const promoTag = asString(product.promoTag);
-  const promoDescription = asString(product.promoDescription);
   const isFeatured = asBoolean(product.isFeatured);
   const precioInicial = getPrecioLocal(product);
+  const precioUsdInicial = getPrecioUsdLocal(product);
 
   const primerImagen = Array.isArray(product.images)
     ? product.images[0]
@@ -363,26 +626,36 @@ async function promptEditarProducto(
 
   const categoriaOptionsCompleto = (catalogId: string, current: string): { id: string; label: string }[] => {
     const lista = categoriaOptions.filter((c) => c.catalogId === catalogId);
-    const conActual = lista.some((c) => c.id === current)
-      ? lista
-      : current
-        ? [{ id: current, label: categoria }, ...lista]
-        : lista;
-    return conActual;
+    const opciones: { id: string; label: string }[] = [
+      { id: "", label: SIN_CATEGORIA_LABEL },
+      ...lista,
+    ];
+    if (current && !opciones.some((o) => o.id === current)) {
+      opciones.push({ id: current, label: categoria });
+    }
+    return opciones;
   };
 
   const categoriaValida = (catalogId: string, current: string): string => {
+    // "Sin categoría" se conserva: no auto-asignamos la primera categoría.
+    if (!current) return "";
     const lista = categoriaOptions.filter((c) => c.catalogId === catalogId);
     if (lista.some((c) => c.id === current)) return current;
-    if (current && !categoriaOptions.some((c) => c.id === current)) return current;
-    return lista[0]?.id ?? current ?? "";
+    // Valor personalizado ajeno a la config: se respeta.
+    if (!categoriaOptions.some((c) => c.id === current)) return current;
+    // Pertenecía a otro catálogo: cae al bucket "Sin categoría".
+    return "";
   };
+
+  const categoriaLabelFor = (value: string): string =>
+    value === ""
+      ? SIN_CATEGORIA_LABEL
+      : categoriaOptions.find((c) => c.id === value)?.label ?? value;
 
   const catalogoDisplay = catalogoOptionsCompleto.find((c) => c.id === catalogoSeleccionado)?.label ?? catalogoActual;
 
   const categoriaSeleccionada = categoriaValida(catalogoSeleccionado, categoriaIdActual);
-  const categoriaDisplay =
-    categoriaOptions.find((c) => c.id === categoriaSeleccionada)?.label ?? categoria;
+  const categoriaDisplay = categoriaLabelFor(categoriaSeleccionada);
 
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
@@ -397,6 +670,16 @@ async function promptEditarProducto(
     let imagenCarouselSel = imagenCarousel;
     let imagenProductoSel = imagenProducto;
     let imagenCambiada = false;
+    let dirty = false;
+    const pendingImageBlobs: { carousel?: Blob; product?: Blob } = {};
+
+    const marcarDirty = (): void => {
+      dirty = true;
+    };
+
+    const revocarPreview = (url: string): void => {
+      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+    };
     let focusCarousel = { x: 50, y: 50 };
     let focusProduct = { x: 50, y: 50 };
     try {
@@ -431,11 +714,10 @@ async function promptEditarProducto(
     ): string => `
       <div class="precio-dialog__field" style="gap: 8px;">
         <label class="precio-dialog__label" for="${id}">${label}</label>
-        ${
-          multiline
-            ? `<textarea id="${id}" class="editar-producto__textarea" maxlength="${maxLength}" rows="3" autocomplete="off">${escapeHtml(value)}</textarea>`
-            : `<input id="${id}" class="editar-producto__input" type="text" maxlength="${maxLength}" value="${escapeHtml(value)}" autocomplete="off" />`
-        }
+        ${multiline
+        ? `<textarea id="${id}" class="editar-producto__textarea" maxlength="${maxLength}" rows="3" autocomplete="off">${escapeHtml(value)}</textarea>`
+        : `<input id="${id}" class="editar-producto__input" type="text" maxlength="${maxLength}" value="${escapeHtml(value)}" autocomplete="off" />`
+      }
       </div>`;
 
     const listField = (
@@ -447,19 +729,18 @@ async function promptEditarProducto(
       <div class="precio-dialog__field" style="gap: 8px;">
         <label class="precio-dialog__label" for="${id}">${label}</label>
         <div class="editar-producto__list" data-list="${id}">
-          ${
-            items.length === 0
-              ? `<div class="editar-producto__list-empty">Sin elementos. Agrega uno abajo.</div>`
-              : items
-                  .map(
-                    (item, index) => `
+          ${items.length === 0
+        ? `<div class="editar-producto__list-empty">Sin elementos. Agrega uno abajo.</div>`
+        : items
+          .map(
+            (item, index) => `
                       <div class="editar-producto__list-item">
                         <input type="text" class="editar-producto__input" data-list-input="${id}" data-index="${index}" maxlength="300" value="${escapeHtml(item)}" placeholder="${placeholder}" autocomplete="off" />
                         <button type="button" class="editar-producto__list-remove" data-list-remove="${id}" data-index="${index}" aria-label="Quitar" title="Quitar">${renderIcon("close", { size: 13 })}</button>
                       </div>`,
-                  )
-                  .join("")
-          }
+          )
+          .join("")
+      }
         </div>
         <button type="button" class="btn btn--secondary btn--sm" data-list-add="${id}">
           ${renderIcon("add", { size: 13 })} Agregar
@@ -477,11 +758,11 @@ async function promptEditarProducto(
         <label class="precio-dialog__label" for="${id}">${label}</label>
         <select id="${id}" class="editar-producto__select" ${disabled ? "disabled" : ""}>
           ${options
-            .map(
-              (option) =>
-                `<option value="${escapeHtml(option.id)}"${option.id === value ? " selected" : ""}>${escapeHtml(option.label)}</option>`,
-            )
-            .join("")}
+        .map(
+          (option) =>
+            `<option value="${escapeHtml(option.id)}"${option.id === value ? " selected" : ""}>${escapeHtml(option.label)}</option>`,
+        )
+        .join("")}
         </select>
       </div>`;
 
@@ -508,30 +789,6 @@ async function promptEditarProducto(
         </button>
       </div>`;
 
-    const swatchesField = (): string => `
-      <div class="editar-producto__swatches-wrap" data-swatches ${disableColors ? "hidden" : ""}>
-        <p class="editar-producto__swatches-title">Colores bloqueados</p>
-        <p class="editar-producto__swatches-hint">Haz clic en los colores que deseas <strong>bloquear / deshabilitar</strong> para este modelo:</p>
-        <div class="editar-producto__swatches">
-          ${PRODUCT_COLORS.map((color) => {
-            const blocked = disabledColors.includes(color.id);
-            return `
-              <button
-                type="button"
-                class="editar-producto__swatch${blocked ? " is-blocked" : ""}"
-                data-swatch="${color.id}"
-                aria-pressed="${blocked ? "true" : "false"}"
-                aria-label="Bloquear ${escapeHtml(color.name)}"
-                title="${escapeHtml(color.name)}"
-              >
-                <span class="editar-producto__swatch-dot" style="background:${color.hex}"></span>
-                <span class="editar-producto__swatch-name">${escapeHtml(color.name)}</span>
-                <span class="editar-producto__swatch-badge" data-swatch-badge>${blocked ? "Bloqueado" : ""}</span>
-              </button>`;
-          }).join("")}
-        </div>
-      </div>`;
-
     overlay.innerHTML = `
       <div class="precio-dialog__panel precio-dialog__panel--editar">
         <header class="precio-dialog__header">
@@ -540,13 +797,13 @@ async function promptEditarProducto(
             <h3 class="precio-dialog__title">${esNuevo ? "Nuevo producto" : "Editar producto"}</h3>
             <p class="precio-dialog__product" title="${escapeHtml(product.id)}">${escapeHtml(esNuevo ? "Se creará al guardar" : product.id)}</p>
           </div>
-          <button type="button" class="precio-dialog__close" data-editar-cancel aria-label="Cerrar" title="Cerrar">
-            ${renderIcon("close", { size: 18 })}
+          <button type="button" class="app-close-btn precio-dialog__close" data-editar-cancel aria-label="Cerrar" title="Cerrar">
+            ${renderIcon("x", { size: 18 })}
           </button>
         </header>
 
         <div class="editar-producto__preview" data-preview>
-          <span class="editar-producto__preview-name" data-preview-name>${escapeHtml(nombre || "Nombre del producto")}</span>
+          <span class="editar-producto__preview-name" data-preview-name>${escapeHtml(capitalizeFirst(nombre) || "Nombre del producto")}</span>
           <span class="editar-producto__preview-chip" data-preview-capacity>${escapeHtml(capacidad || "—")}</span>
           <span class="editar-producto__preview-chip" data-preview-catalog>${escapeHtml(catalogoDisplay)}</span>
           <span class="editar-producto__preview-chip" data-preview-category>${escapeHtml(categoriaDisplay)}</span>
@@ -554,13 +811,13 @@ async function promptEditarProducto(
 
         <nav class="editar-producto__tabs" role="tablist" aria-label="Secciones del producto">
           ${[
-            ["general", "General"],
-            ["estado", "Estado y Colores"],
-            ["descripcion", "Descripción"],
-            ["ficha", "Ficha técnica"],
-          ]
-            .map(
-              ([id, label], i) => `
+        ["general", "General"],
+        ["estado", "Estado y colores"],
+        ["descripcion", "Descripción y ficha técnica"],
+        ["variaciones", "Variaciones"],
+      ]
+        .map(
+          ([id, label], i) => `
                 <button
                   type="button"
                   class="editar-producto__tab ${i === 0 ? "is-active" : ""}"
@@ -568,22 +825,25 @@ async function promptEditarProducto(
                   aria-selected="${i === 0 ? "true" : "false"}"
                   data-editar-tab="${id}"
                 >${label}</button>`,
-            )
-            .join("")}
+        )
+        .join("")}
         </nav>
 
         <div class="precio-dialog__body editar-producto__body">
           <section class="editar-producto__section is-active" data-editar-section="general" role="tabpanel">
             <div class="editar-producto__grid">
               ${textField("editar-nombre", "Nombre", nombre, 160)}
-              ${textField("editar-modelo", "Modelo", modelo, 120)}
               ${textField("editar-serie", "Serie", serie, 120)}
               ${selectField("editar-catalogo", "Catálogo", catalogoOptionsCompleto, catalogoSeleccionado)}
               ${selectField("editar-categoria", "Categoría", categoriaOptionsCompleto(catalogoSeleccionado, categoriaIdActual), categoriaValida(catalogoSeleccionado, categoriaIdActual))}
               ${textField("editar-capacity", "Capacidad", capacidad, 120)}
               <div class="precio-dialog__field" style="gap: 8px;">
                 <label class="precio-dialog__label" for="editar-precio">Precio (CLP)</label>
-                <input id="editar-precio" class="editar-producto__input" type="number" min="0" step="1" inputmode="numeric" value="${precioInicial > 0 ? precioInicial : ""}" placeholder="Ej. 499990" autocomplete="off" />
+                <input id="editar-precio" class="editar-producto__input" type="text" inputmode="numeric" autocomplete="off" value="${precioInicial > 0 ? `$ ${precioInicial.toLocaleString("es-CL")}` : "$ 0"}" />
+              </div>
+              <div class="precio-dialog__field" style="gap: 8px;">
+                <label class="precio-dialog__label" for="editar-precio-usd">Precio (USD)</label>
+                <input id="editar-precio-usd" class="editar-producto__input" type="text" inputmode="decimal" autocomplete="off" value="${precioUsdInicial > 0 ? formatUsdInput(precioUsdInicial) : ""}" placeholder="0.00" />
               </div>
               <div class="editar-producto__image-field">
                 <label class="precio-dialog__label">Imágenes del producto</label>
@@ -630,6 +890,10 @@ async function promptEditarProducto(
                     </button>
                   </div>
                 </div>
+                <div class="product-image-save" data-image-save-bar hidden>
+                  <span data-image-save-status role="status">Hay cambios de imagen sin guardar.</span>
+                  <button type="button" class="btn btn--primary btn--sm" data-save-images>${esNuevo ? "Guardar al crear el producto" : "Guardar imágenes"}</button>
+                </div>
                 <input type="file" accept="image/*" class="editar-producto__image-input" data-image-input-carousel />
                 <input type="file" accept="image/*" class="editar-producto__image-input" data-image-input-product />
               </div>
@@ -640,15 +904,35 @@ async function promptEditarProducto(
             <div class="editar-producto__grid">
               <div class="editar-producto__toggles">
                 ${switchField("editar-out-of-stock", "Modo Agotado", isOutOfStock ? "El equipo figura con insignia de AGOTADO y no se puede cotizar." : "Marca el equipo como sin stock. Aparecerá con insignia de AGOTADO.", isOutOfStock, "danger")}
-                ${switchField("editar-disable-colors", "Deshabilitar selección de colores", disableColors ? "Los clientes verán el equipo sin selector de color." : "Bloquea el selector de color en la ficha del producto.", disableColors)}
                 ${switchField("editar-is-featured", "Destacar en Inicio", isFeatured ? "El equipo aparece de forma prioritaria en la sección destacada del Inicio." : "Marca este equipo para mostrarlo prioritariamente en la página de inicio.", isFeatured)}
-                ${switchField("editar-is-promo", "Producto en Promoción / Oferta", isPromo ? "El equipo se destaca con distintivos de promo en el catálogo y ficha." : "Destaca el equipo con distintivos especiales de promo.", isPromo, "warning")}
               </div>
-              <div class="editar-producto__promo-fields" data-promo-fields ${isPromo ? "" : "hidden"}>
-                ${textField("editar-promo-tag", "Etiqueta de Promo (Texto corto)", promoTag, 100)}
-                ${textField("editar-promo-desc", "Detalle explicativo (Opcional)", promoDescription, 300)}
+            </div>
+            <h4 class="editar-producto__group-heading">Colores disponibles</h4>
+            <div class="editar-producto__grid">
+              <div class="editar-producto__toggles">
+                ${switchField("editar-disable-colors", "Deshabilitar selección de colores", disableColors ? "Los clientes verán el equipo sin selector de color." : "Bloquea el selector de color en la ficha del producto.", disableColors)}
+                <div class="editar-producto__swatches-hint" data-colores-deshabilitados ${disableColors ? "" : "hidden"}>
+                  La selección de colores está deshabilitada para este producto (metálico).
+                </div>
+                <div class="editar-producto__swatches" data-swatches ${disableColors ? "hidden" : ""}>
+                  ${PRODUCT_COLORS.map((color) => {
+      const blocked = disabledColors.includes(color.id);
+      return `
+                    <button
+                      type="button"
+                      class="editar-producto__swatch${blocked ? " is-blocked" : ""}"
+                      data-swatch="${color.id}"
+                      aria-pressed="${blocked ? "true" : "false"}"
+                      aria-label="Bloquear ${escapeHtml(color.name)}"
+                      title="${escapeHtml(color.name)}"
+                    >
+                      <span class="editar-producto__swatch-dot" style="background:${color.hex}"></span>
+                      <span class="editar-producto__swatch-name">${escapeHtml(color.name)}</span>
+                      <span class="editar-producto__swatch-badge" data-swatch-badge>${blocked ? "Bloqueado" : ""}</span>
+                    </button>`;
+    }).join("")}
+                </div>
               </div>
-              ${swatchesField()}
             </div>
           </section>
 
@@ -657,12 +941,19 @@ async function promptEditarProducto(
               ${textField("editar-description", "Descripción corta", descripcion, 500, true)}
               ${textField("editar-long-description", "Descripción larga", descripcionLarga, 5000, true)}
             </div>
-          </section>
-
-          <section class="editar-producto__section" data-editar-section="ficha" role="tabpanel">
+            <h4 class="editar-producto__group-heading">Ficha técnica</h4>
             <div class="editar-producto__grid">
               ${listField("editar-specs", "Especificaciones", specs, "Ej. 1.800 W de potencia")}
               ${listField("editar-features", "Características", features, "Ej. Fácil de limpiar")}
+            </div>
+          </section>
+
+          <section class="editar-producto__section" data-editar-section="variaciones" role="tabpanel">
+            <div class="editar-producto__grid">
+              <div class="editar-producto__variaciones" data-variaciones-list></div>
+              <button type="button" class="btn btn--secondary btn--sm" data-variaciones-add>
+                ${renderIcon("add", { size: 13 })} Agregar variación
+              </button>
             </div>
           </section>
         </div>
@@ -679,12 +970,13 @@ async function promptEditarProducto(
     const switchState: Record<string, boolean> = {
       "editar-out-of-stock": isOutOfStock,
       "editar-disable-colors": disableColors,
-      "editar-is-promo": isPromo,
       "editar-is-featured": isFeatured,
     };
 
     const blockedColors = new Set(disabledColors);
 
+    const tabsNav = overlay.querySelector<HTMLElement>(".editar-producto__tabs");
+    const tabsSlider = tabsNav ? createTabSlider(tabsNav) : null;
     overlay
       .querySelectorAll<HTMLButtonElement>("[data-editar-tab]")
       .forEach((tab) => {
@@ -701,6 +993,7 @@ async function promptEditarProducto(
                 other === tab ? "true" : "false",
               );
             });
+          tabsSlider?.sync();
           overlay
             .querySelectorAll<HTMLElement>(".editar-producto__section")
             .forEach((section) => {
@@ -712,22 +1005,39 @@ async function promptEditarProducto(
         });
       });
 
+    const editarPrecioInput = overlay.querySelector<HTMLInputElement>("#editar-precio");
+    if (editarPrecioInput) {
+      editarPrecioInput.addEventListener("input", () => {
+        const rawDigits = editarPrecioInput.value.replace(/[^0-9]/g, "");
+        if (!rawDigits) {
+          editarPrecioInput.value = "";
+        } else {
+          const num = parseInt(rawDigits, 10);
+          editarPrecioInput.value = isNaN(num) ? "" : num.toLocaleString("es-CL");
+        }
+      });
+    }
+
+    const editarPrecioUsdInput = overlay.querySelector<HTMLInputElement>("#editar-precio-usd");
+    editarPrecioUsdInput?.addEventListener("input", () => {
+      editarPrecioUsdInput.value = editarPrecioUsdInput.value.replace(/[^0-9.,]/g, "");
+    });
+
     overlay
       .querySelectorAll<HTMLButtonElement>(".editar-producto__switch")
       .forEach((el) => {
         el.addEventListener("click", () => {
+          marcarDirty();
           const id = el.id;
           switchState[id] = !switchState[id];
           el.classList.toggle("is-on", switchState[id]);
           el.setAttribute("aria-checked", switchState[id] ? "true" : "false");
 
-          if (id === "editar-is-promo") {
-            const fields = overlay.querySelector<HTMLElement>("[data-promo-fields]");
-            if (fields) fields.hidden = !switchState[id];
-          }
           if (id === "editar-disable-colors") {
             const swatches = overlay.querySelector<HTMLElement>("[data-swatches]");
+            const hint = overlay.querySelector<HTMLElement>("[data-colores-deshabilitados]");
             if (swatches) swatches.hidden = switchState[id];
+            if (hint) hint.hidden = !switchState[id];
           }
         });
       });
@@ -738,6 +1048,7 @@ async function promptEditarProducto(
         el.addEventListener("click", () => {
           const colorId = el.dataset.swatch;
           if (!colorId) return;
+          marcarDirty();
 
           if (blockedColors.has(colorId)) {
             blockedColors.delete(colorId);
@@ -786,6 +1097,29 @@ async function promptEditarProducto(
       }
     };
 
+    const subirPendientes = async (): Promise<boolean> => {
+      for (const view of ["carousel", "product"] as const) {
+        const blob = pendingImageBlobs[view];
+        if (!blob) continue;
+
+        const result = await subirImagenPreparada(blob, view);
+        if (!result) return false;
+
+        const url = view === "carousel" ? result.carouselUrl : result.productUrl;
+        if (view === "carousel") {
+          revocarPreview(imagenCarouselSel);
+          imagenCarouselSel = url;
+        } else {
+          revocarPreview(imagenProductoSel);
+          imagenProductoSel = url;
+        }
+        delete pendingImageBlobs[view];
+        actualizarPreviewImagen(view, url);
+      }
+
+      return true;
+    };
+
     const bindImageUpload = (
       view: "carousel" | "product",
       inputSelector: string,
@@ -807,15 +1141,20 @@ async function promptEditarProducto(
         if (!file) return;
 
         void (async () => {
-          const result = await procesarImagenSubida(file, view);
-          if (!result) return;
-          if (view === "carousel" && result.carouselUrl) {
-            imagenCarouselSel = result.carouselUrl;
-            imagenCambiada = true;
+          const prepared = await prepararImagenLocal(file, view);
+          if (!prepared) return;
+
+          if (view === "carousel") {
+            revocarPreview(imagenCarouselSel);
+            pendingImageBlobs.carousel = prepared.blob;
+            imagenCarouselSel = prepared.previewUrl;
+            markImagesDirty();
             actualizarPreviewImagen("carousel", imagenCarouselSel);
-          } else if (view === "product" && result.productUrl) {
-            imagenProductoSel = result.productUrl;
-            imagenCambiada = true;
+          } else {
+            revocarPreview(imagenProductoSel);
+            pendingImageBlobs.product = prepared.blob;
+            imagenProductoSel = prepared.previewUrl;
+            markImagesDirty();
             actualizarPreviewImagen("product", imagenProductoSel);
           }
         })();
@@ -830,18 +1169,68 @@ async function promptEditarProducto(
     overlay
       .querySelector<HTMLButtonElement>("[data-editar-imagen-carousel-quitar]")
       ?.addEventListener("click", () => {
+        revocarPreview(imagenCarouselSel);
+        delete pendingImageBlobs.carousel;
         imagenCarouselSel = "";
-        imagenCambiada = true;
+        markImagesDirty();
         actualizarPreviewImagen("carousel", "");
       });
 
     overlay
       .querySelector<HTMLButtonElement>("[data-editar-imagen-product-quitar]")
       ?.addEventListener("click", () => {
+        revocarPreview(imagenProductoSel);
+        delete pendingImageBlobs.product;
         imagenProductoSel = "";
-        imagenCambiada = true;
+        markImagesDirty();
         actualizarPreviewImagen("product", "");
       });
+
+    let imageRevision = 0;
+    const markImagesDirty = (): void => {
+      imagenCambiada = true;
+      marcarDirty();
+      imageRevision++;
+      const bar = overlay.querySelector<HTMLElement>("[data-image-save-bar]");
+      if (bar) bar.hidden = false;
+      const status = overlay.querySelector<HTMLElement>("[data-image-save-status]");
+      if (status) status.textContent = esNuevo ? "Las imágenes se guardarán al crear el producto." : "Hay cambios de imagen sin guardar.";
+    };
+    const saveImages = overlay.querySelector<HTMLButtonElement>("[data-save-images]")!;
+    saveImages.disabled = esNuevo;
+    saveImages.addEventListener("click", async () => {
+      if (saveImages.disabled) return;
+      saveImages.disabled = true;
+      saveImages.textContent = "Guardando…";
+      try {
+        if (!(await subirPendientes())) {
+          throw new Error("No se pudieron subir las imágenes.");
+        }
+
+        const revision = imageRevision;
+        const images = imagenCarouselSel || imagenProductoSel ? [{
+          carousel: { src: imagenCarouselSel || imagenProductoSel, focus: { ...focusCarousel } },
+          product: { src: imagenProductoSel || imagenCarouselSel, focus: { ...focusProduct } },
+        }] : [];
+        const result = await actualizarProductoCatalogo(product.id, { images });
+        if (!result.ok) throw new Error(result.error ?? "No se pudieron guardar las imágenes.");
+        if (revision === imageRevision) {
+          imagenCambiada = false;
+          overlay.querySelector<HTMLElement>("[data-image-save-bar]")!.hidden = true;
+        }
+        showToast({
+          title: "Imágenes guardadas",
+          message: "Los cambios de imagen se sincronizaron.",
+          tone: "success",
+          icon: "check",
+        });
+      } catch (error) {
+        showToast({ title: "No se pudieron guardar las imágenes", message: error instanceof Error ? error.message : String(error), tone: "error" });
+      } finally {
+        saveImages.disabled = false;
+        saveImages.textContent = "Guardar imágenes";
+      }
+    });
 
     // Arrastrar la imagen para ajustar el encuadre (focus), como en la web.
     const bindFocusDrag = (view: "carousel" | "product"): void => {
@@ -863,12 +1252,17 @@ async function promptEditarProducto(
         img.style.objectPosition = `${state.get().x}% ${state.get().y}%`;
         dot.style.left = `${state.get().x}%`;
         dot.style.top = `${state.get().y}%`;
-        imagenCambiada = true;
+        markImagesDirty();
       };
 
+      img.setAttribute("draggable", "false");
+      preview.addEventListener("dragstart", event => event.preventDefault());
       let dragging = false;
       preview.addEventListener("pointerdown", (event) => {
         if ((event.target as HTMLElement).closest("button")) return;
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
         dragging = true;
         preview.setPointerCapture?.(event.pointerId);
         update(event.clientX, event.clientY);
@@ -880,6 +1274,7 @@ async function promptEditarProducto(
       const endDrag = (): void => { dragging = false; };
       preview.addEventListener("pointerup", endDrag);
       preview.addEventListener("pointercancel", endDrag);
+      preview.addEventListener("lostpointercapture", endDrag);
     };
 
     bindFocusDrag("carousel");
@@ -893,20 +1288,181 @@ async function promptEditarProducto(
         values.length === 0
           ? `<div class="editar-producto__list-empty">Sin elementos. Agrega uno abajo.</div>`
           : values
-              .map(
-                (item, index) => `
+            .map(
+              (item, index) => `
                   <div class="editar-producto__list-item">
                     <input type="text" class="editar-producto__input" data-list-input="${id}" data-index="${index}" maxlength="300" value="${escapeHtml(item)}" autocomplete="off" />
                     <button type="button" class="editar-producto__list-remove" data-list-remove="${id}" data-index="${index}" aria-label="Quitar" title="Quitar">${renderIcon("close", { size: 13 })}</button>
                   </div>`,
-              )
-              .join("");
+            )
+            .join("");
     };
 
     const listaEstados: Record<string, string[]> = {
       "editar-specs": [...specs],
       "editar-features": [...features],
     };
+
+    // Variaciones: versiones del mismo equipo (misma serie) con precio distinto.
+    const variacionesEstado: {
+      id: string;
+      name: string;
+      description: string;
+      price: number;
+      priceUsd: number;
+    }[] = getVariaciones(product).map((variacion) => ({
+      id: variacion.id,
+      name: variacion.name,
+      description: variacion.description ?? "",
+      price:
+        typeof variacion.price === "number" && Number.isFinite(variacion.price)
+          ? variacion.price
+          : 0,
+      priceUsd:
+        typeof variacion.priceUsd === "number" && Number.isFinite(variacion.priceUsd)
+          ? variacion.priceUsd
+          : 0,
+    }));
+
+    const renderVariaciones = (): void => {
+      const container = overlay.querySelector<HTMLElement>("[data-variaciones-list]");
+      if (!container) return;
+      container.innerHTML =
+        variacionesEstado.length === 0
+          ? `<div class="editar-producto__list-empty">Sin variaciones. Agrega una opción, por ejemplo “Con software” / “Sin software”.</div>`
+          : variacionesEstado
+              .map(
+                (variacion, index) => `
+                  <div class="editar-producto__variacion" data-variacion-row="${index}">
+                    <div class="editar-producto__variacion-head">
+                      <span class="editar-producto__variacion-title">Variación ${index + 1}</span>
+                      <button
+                        type="button"
+                        class="editar-producto__list-remove"
+                        data-variacion-remove
+                        data-index="${index}"
+                        aria-label="Quitar variación"
+                        title="Quitar"
+                      >${renderIcon("close", { size: 14 })}</button>
+                    </div>
+                    <div class="editar-producto__variacion-fields">
+                      <input
+                        type="text"
+                        class="editar-producto__input"
+                        data-variacion-input="name"
+                        data-index="${index}"
+                        maxlength="120"
+                        value="${escapeHtml(variacion.name)}"
+                        placeholder="Nombre (ej. Con software)"
+                        autocomplete="off"
+                      />
+                      <div class="precio-dialog__input-wrap editar-producto__variacion-price">
+                        <span class="precio-dialog__prefix">$</span>
+                        <input
+                          type="text"
+                          class="editar-producto__input"
+                          data-variacion-input="price"
+                          data-index="${index}"
+                          inputmode="numeric"
+                          value="${
+                            variacion.price > 0 ? variacion.price.toLocaleString("es-CL") : ""
+                          }"
+                          placeholder="Precio"
+                          autocomplete="off"
+                        />
+                      </div>
+                      <div class="precio-dialog__input-wrap editar-producto__variacion-price">
+                        <span class="precio-dialog__prefix">US$</span>
+                        <input
+                          type="text"
+                          class="editar-producto__input"
+                          data-variacion-input="priceUsd"
+                          data-index="${index}"
+                          inputmode="decimal"
+                          value="${
+                            variacion.priceUsd > 0 ? formatUsdInput(variacion.priceUsd) : ""
+                          }"
+                          placeholder="Precio USD"
+                          autocomplete="off"
+                        />
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      class="editar-producto__input"
+                      data-variacion-input="description"
+                      data-index="${index}"
+                      maxlength="300"
+                      value="${escapeHtml(variacion.description ?? "")}"
+                      placeholder="Descripción (opcional)"
+                      autocomplete="off"
+                    />
+                  </div>`,
+              )
+              .join("");
+    };
+
+    overlay
+      .querySelector<HTMLButtonElement>("[data-variaciones-add]")
+      ?.addEventListener("click", () => {
+        const id =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `v-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        variacionesEstado.push({ id, name: "", description: "", price: 0, priceUsd: 0 });
+        marcarDirty();
+        renderVariaciones();
+        const last = overlay.querySelector<HTMLInputElement>(
+          `[data-variacion-row="${variacionesEstado.length - 1}"] [data-variacion-input="name"]`,
+        );
+        last?.focus();
+      });
+
+    overlay.addEventListener("click", (event) => {
+      const removeBtn = (event.target as HTMLElement).closest<HTMLButtonElement>(
+        "[data-variacion-remove]",
+      );
+      if (!removeBtn) return;
+      const index = Number(removeBtn.dataset.index);
+      if (!Number.isFinite(index)) return;
+      variacionesEstado.splice(index, 1);
+      marcarDirty();
+      renderVariaciones();
+    });
+
+    overlay.addEventListener("input", (event) => {
+      const input = (event.target as HTMLElement).closest<HTMLInputElement>(
+        "[data-variacion-input]",
+      );
+      if (!input) return;
+      const field = input.dataset.variacionInput as
+        | "name"
+        | "price"
+        | "priceUsd"
+        | "description";
+      const index = Number(input.dataset.index);
+      if (!Number.isFinite(index)) return;
+      const variacion = variacionesEstado[index];
+      if (!variacion) return;
+      if (field === "name") {
+        variacion.name = input.value;
+      } else if (field === "description") {
+        variacion.description = input.value;
+      } else if (field === "price") {
+        const digits = input.value.replace(/[^0-9]/g, "");
+        if (!digits) {
+          variacion.price = 0;
+          input.value = "";
+        } else {
+          const num = parseInt(digits, 10);
+          variacion.price = Number.isFinite(num) ? num : 0;
+          input.value = num.toLocaleString("es-CL");
+        }
+      } else if (field === "priceUsd") {
+        input.value = input.value.replace(/[^0-9.,]/g, "");
+        variacion.priceUsd = parseUsdInput(input.value);
+      }
+    });
 
     overlay.querySelectorAll<HTMLButtonElement>("[data-list-add]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -961,6 +1517,8 @@ async function promptEditarProducto(
         update();
       });
 
+    renderVariaciones();
+
     const okBtn = overlay.querySelector<HTMLButtonElement>("[data-editar-ok]")!;
     const cancelBtns = overlay.querySelectorAll<HTMLButtonElement>("[data-editar-cancel]");
     const getValor = (id: string): string =>
@@ -1007,18 +1565,12 @@ async function promptEditarProducto(
       if (previewCatalog && previewCategory) {
         previewCatalog.textContent =
           catalogoOptionsCompleto.find((c) => c.id === catalogSelect.value)?.label ?? catalogSelect.value;
-        previewCategory.textContent =
-          categoriaOptions.find((c) => c.id === categorySelect?.value)?.label ??
-          categorySelect?.value ??
-          "—";
+        previewCategory.textContent = categoriaLabelFor(categorySelect?.value ?? "");
       }
     });
     categorySelect?.addEventListener("change", () => {
       if (previewCategory) {
-        previewCategory.textContent =
-          categoriaOptions.find((c) => c.id === categorySelect.value)?.label ??
-          categorySelect.value ??
-          "—";
+        previewCategory.textContent = categoriaLabelFor(categorySelect.value);
       }
     });
 
@@ -1026,24 +1578,61 @@ async function promptEditarProducto(
     const cerrar = (value: ProductoUpdateLocal | null): void => {
       if (resolved) return;
       resolved = true;
-      overlay.remove();
+      dirty = false;
+      void animateModalOut(overlay, ".precio-dialog__panel").then(() => {
+        revocarPreview(imagenCarouselSel);
+        revocarPreview(imagenProductoSel);
+        overlay.remove();
+      });
       resolve(value);
     };
 
-    okBtn.addEventListener("click", () => {
+    const solicitarCerrar = async (): Promise<void> => {
+      if (!dirty) {
+        cerrar(null);
+        return;
+      }
+
+      const confirmado = await showConfirmDialog({
+        title: "¿Salir sin guardar?",
+        layout: "compact",
+        message:
+          "El producto tiene cambios sin guardar. Si sales ahora, perderás lo que has editado.",
+        confirmText: "Descartar",
+        cancelText: "Seguir editando",
+        tone: "danger",
+      });
+
+      if (confirmado) cerrar(null);
+    };
+
+    overlay.addEventListener("input", marcarDirty);
+    overlay.addEventListener("change", marcarDirty);
+
+    okBtn.addEventListener("click", async () => {
+      if (okBtn.disabled) return;
+
+      if (Object.keys(pendingImageBlobs).length > 0) {
+        okBtn.disabled = true;
+        try {
+          if (!(await subirPendientes())) return;
+        } finally {
+          okBtn.disabled = false;
+        }
+      }
+
       const precioRaw = getValor("editar-precio");
       const precioNum = precioRaw
         ? Math.max(0, Number(precioRaw.replace(/[^0-9]/g, "")) || 0)
         : 0;
+      const precioUsdRaw = getValor("editar-precio-usd");
+      const precioUsdNum = precioUsdRaw ? parseUsdInput(precioUsdRaw) : 0;
 
       const updates: ProductoUpdateLocal = {
         name: getValor("editar-nombre") || undefined,
-        modelo: getValor("editar-modelo") || undefined,
         serie: getValor("editar-serie") || undefined,
         catalog: getValor("editar-catalogo") || "",
-        catalogo: getValor("editar-catalogo") || "",
         category: getValor("editar-categoria") || "",
-        categoria: getValor("editar-categoria") || "",
         capacity: getValor("editar-capacity") || undefined,
         description: getValor("editar-description") || undefined,
         longDescription: getValor("editar-long-description") || "",
@@ -1051,17 +1640,35 @@ async function promptEditarProducto(
         features: getList("editar-features"),
         isOutOfStock: switchState["editar-out-of-stock"],
         disableColors: switchState["editar-disable-colors"],
-        isPromo: switchState["editar-is-promo"],
         isFeatured: switchState["editar-is-featured"],
-        promoTag: getValor("editar-promo-tag") || undefined,
-        promoDescription: getValor("editar-promo-desc") || undefined,
         disabledColors: [...blockedColors],
+        variaciones: variacionesEstado
+          .map((variacion) => ({
+            id: variacion.id,
+            name: variacion.name.trim(),
+            description: variacion.description.trim() || undefined,
+            price:
+              typeof variacion.price === "number" &&
+              Number.isFinite(variacion.price) &&
+              variacion.price > 0
+                ? Math.round(variacion.price)
+                : undefined,
+            priceUsd:
+              typeof variacion.priceUsd === "number" &&
+              Number.isFinite(variacion.priceUsd) &&
+              variacion.priceUsd > 0
+                ? Math.round(variacion.priceUsd * 100) / 100
+                : undefined,
+          }))
+          .filter((variacion) => variacion.name.length > 0),
       };
 
       if (precioNum > 0) {
         updates.listPrice = precioNum;
-        updates.price = precioNum;
-        updates.precio = precioNum;
+      }
+
+      if (precioUsdNum > 0) {
+        updates.priceUsd = precioUsdNum;
       }
 
       if (imagenCambiada) {
@@ -1079,23 +1686,27 @@ async function promptEditarProducto(
         }
       }
 
-      if (!updates.name && !updates.modelo && !updates.catalogo && !updates.categoria && !updates.capacity && !updates.specs?.length && !updates.features?.length) {
+      if (!updates.name && !updates.listPrice && !updates.catalog && !updates.category && !updates.capacity && !updates.specs?.length && !updates.features?.length) {
         cerrar(null);
         return;
       }
 
       cerrar(updates);
     });
-    cancelBtns.forEach((btn) => btn.addEventListener("click", () => cerrar(null)));
+    cancelBtns.forEach((btn) => btn.addEventListener("click", () => void solicitarCerrar()));
+    let pressOnBackdrop = false;
+    overlay.addEventListener("pointerdown", (event) => {
+      pressOnBackdrop = event.target === overlay;
+    });
     overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) cerrar(null);
+      if (event.target === overlay && pressOnBackdrop) void solicitarCerrar();
     });
     overlay.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach((input) => {
       input.addEventListener("keydown", (ev: Event) => {
         const event = ev as KeyboardEvent;
         if (event.key === "Escape") {
           event.preventDefault();
-          cerrar(null);
+          void solicitarCerrar();
           return;
         }
         // Enter guarda el producto, salvo en áreas de texto multilínea.
@@ -1108,114 +1719,284 @@ async function promptEditarProducto(
     overlay.querySelector<HTMLInputElement>("#editar-nombre")?.focus();
 
     document.body.appendChild(overlay);
+    animateModalIn(overlay, ".precio-dialog__panel");
   });
 }
 
 async function editarProducto(product: ProductoCatalogo): Promise<void> {
-  const nombre = product.name ?? product.modelo ?? "Producto";
-
   const campos = await promptEditarProducto(product);
   if (campos === null) return;
 
   const result = await actualizarProductoCatalogo(product.id, campos);
 
-  if (result.ok) {
-    showToast({
-      title: "Producto actualizado",
-      message: `“${campos.name ?? nombre}” fue actualizado y sincronizado en la web y la app móvil.`,
-      tone: "success",
-      icon: "gear",
-    });
-  } else {
+  if (!result.ok) {
     showToast({
       title: "Error al actualizar",
       message: result.error ?? "No se pudo actualizar el producto.",
       tone: "error",
     });
+  } else {
+    showToast({
+      title: "Producto actualizado",
+      message: `${campos.name ?? product.name ?? "El producto"} quedó sincronizado.`,
+      tone: "success",
+      icon: "check",
+    });
   }
 }
 
-function importarJson(): void {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = ".json,application/json";
-  input.style.display = "none";
-  document.body.appendChild(input);
+/** Aplica un set de variaciones a uno o varios productos (PATCH por cada uno). */
+async function agregarVariaciones(productos: ProductoCatalogo[]): Promise<void> {
+  if (productos.length === 0) return;
 
-  input.addEventListener("change", () => {
-    const file = input.files?.[0];
-    input.remove();
-    if (!file) return;
+  // Semilla: si todos los productos comparten las mismas variaciones, la usa;
+  // si no, arranca vacío para que el usuario defina el set desde cero.
+  const seed = productos[0];
+  const variacionesSemilla = getVariaciones(seed).map((v) => ({
+    id: v.id,
+    name: v.name,
+    description: v.description ?? "",
+    price: typeof v.price === "number" && Number.isFinite(v.price) ? v.price : 0,
+  }));
+  const todasIguales = productos.every(
+    (p) => JSON.stringify(getVariaciones(p).map((v) => v.name)) ===
+      JSON.stringify(getVariaciones(seed).map((v) => v.name)),
+  );
 
-    void (async () => {
-      try {
-        const text = await file.text();
-        const body: unknown = JSON.parse(text);
-        const parsed = parseImportJson(body);
+  const variaciones = await promptEditorVariaciones(
+    productos,
+    todasIguales ? variacionesSemilla : [],
+  );
+  if (variaciones === null) return;
 
-        if (parsed.rows.length === 0) {
-          showToast({
-            title: "No hay productos válidos",
-            message: parsed.errors[0]?.message ?? "El JSON no contiene filas con id y nombre.",
-            tone: "warning",
-            icon: "information",
-          });
-          return;
+  const resultado = await conLoader(
+    (async () => {
+      const results = await Promise.all(
+        productos.map((product) =>
+          actualizarProductoCatalogo(product.id, { variaciones }),
+        ),
+      );
+      return { ok: results.every((r) => r.ok), failed: results.filter((r) => !r.ok) };
+    })(),
+    "Guardando variaciones…",
+  );
+
+  if (!resultado.ok) {
+    showToast({
+      title: "Error al guardar variaciones",
+      message: resultado.failed[0]?.error ?? "No se pudieron guardar las variaciones.",
+      tone: "error",
+    });
+  }
+}
+
+/** Modal grande tipo editor para capturar múltiples variaciones (nombre/precio/descripción). */
+function promptEditorVariaciones(
+  productos: ProductoCatalogo[],
+  iniciales: { id: string; name: string; description: string; price: number; priceUsd?: number }[],
+): Promise<ProductoVariacion[] | null> {
+  return new Promise((resolve) => {
+    const etiqueta = productos.length === 1
+      ? `“${productos[0].name ?? productos[0].modelo ?? "producto"}”`
+      : `${productos.length} productos seleccionados`;
+
+    const overlay = document.createElement("div");
+    overlay.className = "precio-dialog";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "Agregar variaciones");
+
+    const estado = iniciales.map((v) => ({ ...v }));
+
+    const renderLista = (): void => {
+      const cont = overlay.querySelector<HTMLElement>("[data-var-lista]");
+      if (!cont) return;
+      cont.innerHTML =
+        estado.length === 0
+          ? `<div class="variaciones-editor__empty">Sin variaciones. Agrega opciones como “Con software” / “Sin software”.</div>`
+          : estado
+              .map(
+                (variacion, index) => `
+                  <div class="variaciones-editor__row" data-var-fila="${index}">
+                    <span class="variaciones-editor__index">${index + 1}</span>
+                    <div class="variaciones-editor__fields">
+                      <input type="text" class="variaciones-editor__input" data-var-input="name" data-index="${index}"
+                        maxlength="120" value="${escapeHtml(variacion.name)}"
+                        placeholder="Nombre (ej. Con software)" autocomplete="off" />
+                      <div class="precio-dialog__input-wrap variaciones-editor__price">
+                        <span class="precio-dialog__prefix">$</span>
+                        <input type="text" class="precio-dialog__input" data-var-input="price" data-index="${index}"
+                          inputmode="numeric"
+                          value="${variacion.price > 0 ? variacion.price.toLocaleString("es-CL") : ""}"
+                          placeholder="Precio" autocomplete="off" />
+                      </div>
+                      <div class="precio-dialog__input-wrap variaciones-editor__price">
+                        <span class="precio-dialog__prefix">US$</span>
+                        <input type="text" class="precio-dialog__input" data-var-input="priceUsd" data-index="${index}"
+                          inputmode="decimal"
+                          value="${(variacion.priceUsd ?? 0) > 0 ? formatUsdInput(variacion.priceUsd ?? 0) : ""}"
+                          placeholder="Precio USD" autocomplete="off" />
+                      </div>
+                      <button type="button" class="variaciones-editor__remove" data-var-remove data-index="${index}"
+                        aria-label="Quitar variación" title="Quitar">${renderIcon("close", { size: 15 })}</button>
+                    </div>
+                    <input type="text" class="variaciones-editor__input variaciones-editor__desc" data-var-input="description" data-index="${index}"
+                      maxlength="300" value="${escapeHtml(variacion.description ?? "")}"
+                      placeholder="Descripción (opcional)" autocomplete="off" />
+                  </div>`,
+              )
+              .join("");
+    };
+
+    overlay.innerHTML = `
+      <div class="precio-dialog__panel variaciones-editor">
+        <header class="precio-dialog__header variaciones-editor__header">
+          <div class="precio-dialog__head">
+            <h3 class="precio-dialog__title">Variaciones</h3>
+            <p class="precio-dialog__product" title="${escapeHtml(etiqueta)}">${escapeHtml(etiqueta)}</p>
+          </div>
+          <button type="button" class="app-close-btn precio-dialog__close" data-var-cancel aria-label="Cerrar" title="Cerrar">
+            ${renderIcon("x", { size: 18 })}
+          </button>
+        </header>
+
+        <div class="precio-dialog__body variaciones-editor__body">
+          <div class="variaciones-editor__list" data-var-lista></div>
+          <button type="button" class="variaciones-editor__add" data-var-add>
+            ${renderIcon("add", { size: 14 })} Agregar variación
+          </button>
+        </div>
+
+        <footer class="precio-dialog__footer variaciones-editor__footer">
+          <button type="button" class="btn btn--secondary" data-var-cancel>Cancelar</button>
+          <button type="button" class="btn btn--primary" data-var-ok>
+            ${renderIcon("check", { size: 16 })} Guardar
+          </button>
+        </footer>
+      </div>
+    `;
+
+    overlay.querySelector<HTMLButtonElement>("[data-var-add]")?.addEventListener("click", () => {
+      const id =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `v-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      estado.push({ id, name: "", description: "", price: 0, priceUsd: 0 });
+      renderLista();
+      const ultima = overlay.querySelector<HTMLInputElement>(
+        `[data-var-fila="${estado.length - 1}"] [data-var-input="name"]`,
+      );
+      ultima?.focus();
+    });
+
+    overlay.addEventListener("click", (event) => {
+      const remove = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-var-remove]");
+      if (remove) {
+        const index = Number(remove.dataset.index);
+        if (Number.isFinite(index)) {
+          estado.splice(index, 1);
+          renderLista();
         }
-
-        if (parsed.errors.length > 0) {
-          showToast({
-            title: "Filas omitidas",
-            message: `${parsed.errors.length} fila(s) sin id o nombre fueron ignoradas.`,
-            tone: "info",
-            icon: "information",
-          });
-        }
-
-        const { nuevos, actualizan } = previewImportacion(parsed.rows);
-
-        const confirmado = await showConfirmDialog({
-          title: "Importar productos",
-          message: `${parsed.rows.length} productos en el archivo · ${nuevos} nuevos · ${actualizan} actualizarán precio y serie. Se aplica la misma lógica de la web (catálogo/categoría automáticos).`,
-          confirmText: "Importar",
-          cancelText: "Cancelar",
-          tone: "info",
-          icon: "box",
-        });
-
-        if (!confirmado) return;
-
-        const resumen = await importarProductos(parsed.rows);
-
-        if (resumen.failed.length === 0) {
-          showToast({
-            title: "Importación completada",
-            message: `${resumen.created} creados · ${resumen.updated} actualizados (de ${resumen.total}).`,
-            tone: "success",
-            icon: "check",
-            durationMs: 8000,
-          });
-        } else {
-          showToast({
-            title: "Importación con errores",
-            message: `${resumen.created} creados · ${resumen.updated} actualizados · ${resumen.failed.length} fallaron (ej: ${resumen.failed[0]?.message ?? "desconocido"}).`,
-            tone: "warning",
-            icon: "information",
-            durationMs: 12000,
-          });
-        }
-      } catch {
-        showToast({
-          title: "JSON inválido",
-          message: "El archivo no es un JSON válido o tiene un formato inesperado.",
-          tone: "error",
-          icon: "close",
-        });
       }
-    })();
-  });
+    });
 
-  input.click();
+    overlay.addEventListener("input", (event) => {
+      const input = (event.target as HTMLElement).closest<HTMLInputElement>("[data-var-input]");
+      if (!input) return;
+      const field = input.dataset.varInput as
+        | "name"
+        | "price"
+        | "priceUsd"
+        | "description";
+      const index = Number(input.dataset.index);
+      if (!Number.isFinite(index)) return;
+      const variacion = estado[index];
+      if (!variacion) return;
+      if (field === "name") {
+        variacion.name = input.value;
+      } else if (field === "description") {
+        variacion.description = input.value;
+      } else if (field === "price") {
+        const digits = input.value.replace(/[^0-9]/g, "");
+        if (!digits) {
+          variacion.price = 0;
+          input.value = "";
+        } else {
+          const num = parseInt(digits, 10);
+          variacion.price = Number.isFinite(num) ? num : 0;
+          input.value = num.toLocaleString("es-CL");
+        }
+      } else if (field === "priceUsd") {
+        input.value = input.value.replace(/[^0-9.,]/g, "");
+        variacion.priceUsd = parseUsdInput(input.value);
+      }
+    });
+
+    let resolved = false;
+    let releaseTrap: (() => void) | null = null;
+    const cerrar = (value: ProductoVariacion[] | null): void => {
+      if (resolved) return;
+      resolved = true;
+      releaseTrap?.();
+      releaseTrap = null;
+      void animateModalOut(overlay, ".precio-dialog__panel").then(() => overlay.remove());
+      document.removeEventListener("keydown", onKey);
+      resolve(value);
+    };
+
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cerrar(null);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+
+    overlay.querySelectorAll<HTMLButtonElement>("[data-var-cancel]").forEach((btn) =>
+      btn.addEventListener("click", () => cerrar(null)),
+    );
+
+    overlay.querySelector<HTMLButtonElement>("[data-var-ok]")?.addEventListener("click", () => {
+      const variaciones = estado
+        .map((variacion) => ({
+          id: variacion.id,
+          name: variacion.name.trim(),
+          description: variacion.description.trim() || undefined,
+          price:
+            typeof variacion.price === "number" &&
+            Number.isFinite(variacion.price) &&
+            variacion.price > 0
+              ? Math.round(variacion.price)
+              : undefined,
+        }))
+        .filter((variacion) => variacion.name.length > 0);
+
+      if (variaciones.length === 0) {
+        showToast({
+          title: "Sin variaciones",
+          message: "Agrega al menos una variación con nombre antes de guardar.",
+          tone: "warning",
+          icon: "information",
+        });
+        return;
+      }
+
+      cerrar(variaciones);
+    });
+
+    let pressOnBackdrop = false;
+    overlay.addEventListener("pointerdown", (event) => {
+      pressOnBackdrop = event.target === overlay;
+    });
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay && pressOnBackdrop) cerrar(null);
+    });
+
+    document.body.appendChild(overlay);
+    releaseTrap = trapFocus(overlay);
+    animateModalIn(overlay, ".precio-dialog__panel");
+    renderLista();
+  });
 }
 
 async function nuevoProducto(): Promise<void> {
@@ -1235,11 +2016,9 @@ async function nuevoProducto(): Promise<void> {
     features: [],
     isOutOfStock: false,
     disableColors: false,
-    isPromo: false,
     isFeatured: false,
-    promoTag: "",
-    promoDescription: "",
     disabledColors: [],
+    variaciones: [],
   };
 
   const campos = await promptEditarProducto(vacio, true);
@@ -1257,15 +2036,31 @@ async function nuevoProducto(): Promise<void> {
   const result = await crearProductoCatalogo(campos);
 
   if (result.ok) {
+    const sincronizaciones: Promise<PriceSyncResult>[] = [];
     if (result.id && campos.listPrice && campos.listPrice > 0) {
-      setPrecioLocal(result.id, campos.listPrice);
+      sincronizaciones.push(setPrecioLocal(result.id, campos.listPrice));
     }
-    showToast({
-      title: "Producto creado",
-      message: `“${campos.name}” fue creado y sincronizado en la web y la app móvil.`,
-      tone: "success",
-      icon: "add",
-    });
+    if (result.id && campos.priceUsd && campos.priceUsd > 0) {
+      sincronizaciones.push(setPrecioUsdLocal(result.id, campos.priceUsd));
+    }
+
+    const resultados = await Promise.all(sincronizaciones);
+    const fallo = resultados.find((sync) => !sync.ok);
+
+    if (fallo) {
+      showToast({
+        title: "Producto creado",
+        message: `El precio quedó localmente y no se pudo sincronizar: ${fallo.error ?? "error desconocido"}.`,
+        tone: "warning",
+      });
+    } else {
+      showToast({
+        title: "Producto creado",
+        message: `${campos.name ?? "El producto"} quedó disponible en el catálogo.`,
+        tone: "success",
+        icon: "check",
+      });
+    }
   } else {
     showToast({
       title: "Error al crear",
@@ -1273,124 +2068,6 @@ async function nuevoProducto(): Promise<void> {
       tone: "error",
     });
   }
-}
-
-function promptNuevoPrecio(actual: number, productName: string): Promise<number | null> {
-  return new Promise((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.className = "precio-dialog";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", `Editar precio de ${productName}`);
-
-    overlay.innerHTML = `
-      <div class="precio-dialog__panel">
-        <header class="precio-dialog__header">
-          <div class="precio-dialog__icon" aria-hidden="true">${renderIcon("gear", { size: 20 })}</div>
-          <div class="precio-dialog__head">
-            <h3 class="precio-dialog__title">Editar precio</h3>
-            <p class="precio-dialog__product">${escapeHtml(productName)}</p>
-          </div>
-          <button type="button" class="precio-dialog__close" data-precio-cancel aria-label="Cerrar" title="Cerrar">
-            ${renderIcon("close", { size: 18 })}
-          </button>
-        </header>
-
-        <div class="precio-dialog__body">
-          <div class="precio-dialog__current">
-            <span class="precio-dialog__current-label">Precio actual</span>
-            <span class="precio-dialog__current-value">${formatPrecio(actual)}</span>
-          </div>
-
-          <div class="precio-dialog__field">
-            <label class="precio-dialog__label" for="precio-nuevo-input">Nuevo precio</label>
-            <div class="precio-dialog__input-wrap">
-              <span class="precio-dialog__prefix">$</span>
-              <input
-                id="precio-nuevo-input"
-                class="precio-dialog__input"
-                type="number"
-                min="0"
-                step="1"
-                value="${actual}"
-                inputmode="numeric"
-                autocomplete="off"
-              />
-            </div>
-            <div class="precio-dialog__preview" data-precio-preview>${formatPrecio(actual)}</div>
-          </div>
-
-          <div class="precio-dialog__chips">
-            <button type="button" class="chip" data-chip="0.95" title="Bajar 5%">−5%</button>
-            <button type="button" class="chip" data-chip="1.05" title="Subir 5%">+5%</button>
-            <button type="button" class="chip" data-chip="1.10" title="Subir 10%">+10%</button>
-            <button type="button" class="chip" data-chip="1.15" title="Subir 15%">+15%</button>
-            <button type="button" class="chip" data-chip="1.25" title="Subir 25%">+25%</button>
-          </div>
-        </div>
-
-        <footer class="precio-dialog__footer">
-          <button type="button" class="btn btn--secondary" data-precio-cancel>Cancelar</button>
-          <button type="button" class="btn btn--primary" data-precio-ok>
-            ${renderIcon("check", { size: 16 })} Guardar
-          </button>
-        </footer>
-      </div>
-    `;
-
-    const okBtn = overlay.querySelector<HTMLButtonElement>("[data-precio-ok]")!;
-    const cancelBtns = overlay.querySelectorAll<HTMLButtonElement>("[data-precio-cancel]");
-    const input = overlay.querySelector<HTMLInputElement>(".precio-dialog__input")!;
-    const preview = overlay.querySelector<HTMLDivElement>("[data-precio-preview]")!;
-
-    const parseValue = (): number => {
-      const raw = Number(String(input.value).replace(/[^0-9]/g, ""));
-      return Number.isFinite(raw) ? Math.max(0, raw) : 0;
-    };
-
-    const updatePreview = (): void => {
-      preview.textContent = formatPrecio(parseValue());
-    };
-
-    let resolved = false;
-    const cerrar = (value: number | null): void => {
-      if (resolved) return;
-      resolved = true;
-      overlay.remove();
-      resolve(value);
-    };
-
-    okBtn.addEventListener("click", () => cerrar(parseValue()));
-    cancelBtns.forEach((btn) => btn.addEventListener("click", () => cerrar(null)));
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) cerrar(null);
-    });
-    input.addEventListener("input", updatePreview);
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        cerrar(parseValue());
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        cerrar(null);
-      }
-    });
-
-    overlay.querySelectorAll<HTMLButtonElement>("[data-chip]").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        const factor = Number(chip.dataset.chip);
-        if (!Number.isFinite(factor) || factor <= 0) return;
-        input.value = String(Math.max(0, Math.round(actual * factor)));
-        updatePreview();
-        input.focus();
-        input.select();
-      });
-    });
-
-    document.body.appendChild(overlay);
-    input.focus();
-    input.select();
-  });
 }
 
 function updateSortHeaders(panel: HTMLElement): void {
@@ -1406,8 +2083,8 @@ function updateSortHeaders(panel: HTMLElement): void {
     if (!icon) return;
     icon.textContent = active
       ? sortDir === "asc"
-        ? " ▲"
-        : " ▼"
+        ? "▲"
+        : "▼"
       : "";
   });
 }
@@ -1427,7 +2104,6 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
     return;
   }
 
-  // Deja el shell estático intacto; solo re-renderiza las filas.
   const actualizarClear = (input: HTMLInputElement): void => {
     const clearBtn = input
       .closest(".search-field")
@@ -1436,40 +2112,11 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
     clearBtn.classList.toggle("is-visible", input.value.length > 0);
   };
 
-  const searchInput = document.getElementById("productos-search");
-  if (!searchInput) {
+  const filtrosEl = filtros ?? panel;
+  if (filtrosEl && !filtrosEl.querySelector(".filtros-select-group")) {
     const categoriaOptions = await loadCategoriaOptions();
     const catalogoOptions = await loadCatalogoOptions();
-
-    const filtrosEl = filtros ?? panel;
-    filtrosEl.innerHTML = `
-      <div class="productos-filtros__group">
-        <div class="search-field" style="flex: 1 1 260px; max-width: 360px;">
-          <span class="search-field__icon" aria-hidden="true">${renderIcon("search", { size: 17 })}</span>
-          <input
-            id="productos-search"
-            class="search-input"
-            type="search"
-            placeholder="Buscar producto, catálogo o categoría…"
-            value="${escapeHtml(searchQuery)}"
-            aria-label="Buscar productos"
-          />
-          <button type="button" class="search-field__clear" data-clear="productos-search" aria-label="Limpiar búsqueda" title="Limpiar">
-            ${renderIcon("close", { size: 14 })}
-          </button>
-        </div>
-      </div>`;
-
-    if (filtrosEl === panel) {
-      panel.insertAdjacentHTML(
-        "afterbegin",
-        `<div class="conn-updated">Los precios se sincronizan en tiempo real con Firebase: un cambio aquí o en la app móvil se refleja al instante en todas las instalaciones.</div>`,
-      );
-    }
-
-    const group = filtrosEl.querySelector<HTMLElement>(
-      ".productos-filtros__group",
-    );
+    categoriasCache = categoriaOptions;
 
     const categoriaOptionsFor = (): SelectFieldOption[] => {
       const opciones = catalogoFiltro
@@ -1478,10 +2125,11 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
       return [
         { value: "", label: "Todas las categorías" },
         ...opciones.map((c) => ({ value: c.id, label: c.label })),
+        { value: SIN_CATEGORIA_FILTER, label: SIN_CATEGORIA_LABEL },
       ];
     };
 
-    const catalogoField = createSelectField({
+    const catalogoField: SelectField = createSelectField({
       options: [
         { value: "", label: "Todos los catálogos" },
         ...catalogoOptions.map((c) => ({
@@ -1495,7 +2143,7 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
       onChange: (value) => {
         catalogoFiltro = value;
 
-        if (catalogoFiltro) {
+        if (catalogoFiltro && categoriaFiltro !== SIN_CATEGORIA_FILTER) {
           const valida = categoriaOptions.some(
             (c) => c.id === categoriaFiltro && c.catalogId === catalogoFiltro,
           );
@@ -1506,7 +2154,7 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
 
         categoriaField.setOptions(categoriaOptionsFor());
         categoriaField.setValue(categoriaFiltro, true);
-        updateRows(panel, getCatalogo());
+        void updateRows(panel, getCatalogo());
       },
     });
 
@@ -1517,16 +2165,33 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
       placeholder: "Todas las categorías",
       onChange: (value) => {
         categoriaFiltro = value;
-        updateRows(panel, getCatalogo());
+        void updateRows(panel, getCatalogo());
       },
     });
 
-    group?.append(catalogoField.root, categoriaField.root);
+    const selectGroup = document.createElement("div");
+    selectGroup.className = "filtros-select-group";
+    for (const [label, field] of [["Catálogo", catalogoField], ["Categoría", categoriaField]] as const) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "productos-filter-field";
+      const caption = document.createElement("span");
+      caption.className = "productos-filter-label";
+      caption.textContent = label;
+      wrapper.append(caption, field.root);
+      selectGroup.append(wrapper);
+    }
 
-    const input = document.getElementById("productos-search") as HTMLInputElement;
+    filtrosEl.innerHTML = "";
+    filtrosEl.append(selectGroup);
+  }
+
+  const input = document.getElementById("productos-search") as HTMLInputElement | null;
+  if (input && !input.dataset.wired) {
+    input.dataset.wired = "true";
+    input.value = searchQuery;
     input.addEventListener("input", () => {
       searchQuery = input.value;
-      updateRows(panel, getCatalogo());
+      void updateRows(panel, getCatalogo());
       actualizarClear(input);
     });
 
@@ -1534,20 +2199,24 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
     clearBtn?.addEventListener("click", () => {
       input.value = "";
       searchQuery = "";
-      updateRows(panel, getCatalogo());
+      void updateRows(panel, getCatalogo());
       actualizarClear(input);
       input.focus();
     });
     actualizarClear(input);
+  }
+
+  if (!panel.querySelector(".data-table-wrap")) {
 
     panel.innerHTML = `
       <div class="data-table-wrap">
         <table class="data-table">
           <thead><tr>
-            <th><button type="button" class="data-table__sort" data-sort="nombre">Nombre<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
+            <th><button type="button" class="data-table__sort" data-sort="serie">Serie<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
             <th><button type="button" class="data-table__sort" data-sort="catalogo">Catálogo<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
             <th><button type="button" class="data-table__sort" data-sort="categoria">Categoría<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
-            <th>Precio</th>
+            <th><button type="button" class="data-table__sort" data-sort="nombre">Nombre<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
+            <th class="product-price-th"><button type="button" class="data-table__sort" data-sort="precio"><span>Precio</span><span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
           </tr></thead>
           <tbody></tbody>
         </table>
@@ -1563,13 +2232,13 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
           sortDir = "asc";
         }
         updateSortHeaders(panel);
-        updateRows(panel, getCatalogo());
+        void updateRows(panel, getCatalogo());
       });
     });
   }
 
   updateSortHeaders(panel);
-  updateRows(panel, productos);
+  void updateRows(panel, productos);
 }
 
 async function renderProductos(): Promise<void> {
@@ -1580,11 +2249,7 @@ async function renderProductos(): Promise<void> {
 
   if (!hasLoaded && productos.length === 0) {
     panel.innerHTML = `
-      <div class="empty-state">
-        <div class="empty-state__icon" aria-hidden="true">${renderIcon("information", { size: 26 })}</div>
-        <h2 class="empty-state__title">Cargando catálogo…</h2>
-        <p class="empty-state__text">Consultando Firestore.</p>
-      </div>`;
+      ${renderLoadingState("Cargando catálogo…")}`;
 
     try {
       await loadCatalogo();
@@ -1613,6 +2278,9 @@ async function subirPrecios(): Promise<void> {
 
   try {
     const result = await syncAllPreciosToServer();
+    // `subirPrecios` también se ejecuta al abrir Productos: si no hay precios
+    // pendientes, no se muestra ningún aviso.
+    if (result.total === 0) return;
     if (result.ok) {
       showToast({
         title: "Precios sincronizados",
@@ -1655,7 +2323,41 @@ export function initProductosView(): void {
     .querySelector<HTMLButtonElement>('[data-action="nuevo-producto"]')
     ?.addEventListener("click", () => void nuevoProducto());
 
-  document
-    .querySelector<HTMLButtonElement>('[data-action="importar-json"]')
-    ?.addEventListener("click", () => importarJson());
+  const moreBtn = document.getElementById("productos-more-btn");
+  moreBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const rect = moreBtn.getBoundingClientRect();
+    openContextMenu({
+      x: rect.left,
+      y: rect.bottom + 6,
+      items: [
+        {
+          icon: "box",
+          label: "Importar productos (Excel)",
+          onClick: () => importarExcel(),
+        },
+        {
+          icon: "box",
+          label: "Importar productos (JSON)",
+          onClick: () => importarJson(),
+        },
+        {
+          icon: "fileText",
+          label: "Exportar catálogo (JSON)",
+          onClick: () => void exportarJson(),
+        },
+        { separator: true },
+        {
+          icon: "database",
+          label: "Exportar a Excel",
+          onClick: () => void exportarExcel(),
+        },
+        {
+          icon: "fileText",
+          label: "Exportar como PDF",
+          onClick: () => void exportarPdf(),
+        },
+      ],
+    });
+  });
 }

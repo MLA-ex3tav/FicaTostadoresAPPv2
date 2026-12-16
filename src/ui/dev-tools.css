@@ -1,0 +1,77 @@
+/* Mismo diseño en APPv2 y MOVIL. Mantener ambas copias sincronizadas. */
+.devtools {
+  --dev-bg: var(--bg-card, var(--surface-raised, #262626));
+  --dev-input: var(--bg-primary, var(--surface, #202020));
+  --dev-text: var(--text-primary, var(--text, #eeeeee));
+  --dev-muted: var(--text-muted, var(--muted, #aaa));
+  --dev-border: transparent;
+  --dev-accent: var(--accent, #e8873a);
+  --dev-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  position: fixed; inset: 0; z-index: 9500; pointer-events: none;
+  color: var(--dev-text); font: 13px/1.5 var(--font-sans, system-ui, sans-serif);
+}
+.devtools--desktop { --dev-bottom: 16px; }
+.devtools *, .devtools *::before { box-sizing: border-box; }
+.devtools__fab {
+  position: absolute; left: 16px; bottom: var(--dev-bottom); pointer-events: auto;
+  display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px;
+  border: 1px solid var(--dev-border); border-radius: 12px;
+  background: var(--dev-bg); color: var(--dev-text); font: inherit; font-weight: 700;
+  letter-spacing: .08em; cursor: pointer; box-shadow: 0 4px 16px #0002;
+}
+.devtools__fab::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dev-muted); }
+.devtools--on .devtools__fab::before { background: var(--dev-accent); }
+.devtools__panel {
+  position: absolute; left: 16px; bottom: calc(var(--dev-bottom) + 52px);
+  width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - var(--dev-bottom) - 76px);
+  overflow-y: auto; overscroll-behavior: contain; pointer-events: auto;
+  padding: 20px; border: 1px solid var(--dev-border); border-radius: 18px;
+  background: var(--dev-bg); color: var(--dev-text); box-shadow: 0 16px 48px #0003;
+}
+.devtools__panel[hidden] { display: none; }
+.devtools__head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.devtools__head strong { display: block; font-size: 19px; font-weight: 600; letter-spacing: -.03em; }
+.devtools__eyebrow { display: block; color: var(--dev-muted); font-size: 9px; letter-spacing: .14em; margin-bottom: 4px; }
+.devtools__nav { display: flex; gap: 2px; padding: 3px; margin-bottom: 16px; border: 1px solid var(--dev-border); border-radius: 9px; background: var(--dev-input); }
+.devtools__nav button { flex: 1; min-width: 0; min-height: 32px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dev-muted); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.devtools__nav button:hover:not(.is-active) { background: transparent; color: var(--dev-text); border-color: transparent; }
+.devtools__nav button.is-active { background: var(--dev-bg); color: var(--dev-text); box-shadow: 0 1px 3px #0003; }
+.devtools__panel-section[hidden] { display: none; }
+.devtools__section-label { margin: 16px 0 8px; font-size: 11.5px; font-weight: 600; color: var(--dev-text); }
+.devtools__panel-section > .devtools__section-label:first-child { margin-top: 0; }
+.devtools__close { display: grid; place-items: center; flex: 0 0 40px; height: 40px; border: 1px solid var(--dev-border); border-radius: 10px; background: transparent; color: var(--dev-text); cursor: pointer; }
+.devtools__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
+.devtools__row input { width: 22px; height: 22px; accent-color: var(--dev-accent); }
+.devtools__badge { margin-left: 6px; padding: 2px 6px; border-radius: 4px; background: var(--dev-input); color: var(--dev-muted); font-size: 10px; }
+.devtools__badge.is-on { color: var(--dev-accent); background: color-mix(in srgb, var(--dev-accent) 12%, transparent); }
+.devtools__hint, .devtools__feedback { font-size: 12px; color: var(--dev-muted); margin: 10px 0 16px; }
+.devtools__quick { display: grid; gap: 8px; }
+.devtools__quick button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 13px 14px; border: 1px solid var(--dev-border); border-radius: 11px; background: var(--dev-input); color: var(--dev-text); text-align: left; cursor: pointer; font: inherit; }
+.devtools__quick button span { font-weight: 600; }
+.devtools__quick button small { color: var(--dev-muted); font-size: 11px; padding-left: 18px; }
+.devtools__advanced { border-top: 1px solid var(--dev-border); padding: 12px 0; }
+.devtools__advanced summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
+.devtools__field { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; }
+.devtools__field > span { font-size: 12px; color: var(--dev-muted); }
+.devtools__panel select, .devtools__panel input[type="number"] { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--dev-border); border-radius: 8px; background: var(--dev-input); color: var(--dev-text); font: inherit; }
+.devtools__panel input[type="range"] { width: 100%; accent-color: var(--dev-accent); }
+.devtools__stats { border-top: 1px solid var(--dev-border); padding-top: 12px; color: var(--dev-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.devtools__actions { display: flex; gap: 8px; margin-top: 14px; }
+.devtools__btn { flex: 1; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid var(--dev-border); border-radius: 8px; background: transparent; color: var(--dev-text); font: inherit; font-size: 12px; cursor: pointer; }
+.devtools__btn.is-primary { background: var(--dev-input); font-weight: 600; }
+.devtools button { transition: border-color 150ms ease, background 150ms ease; }
+.devtools button:hover:not(:disabled) { border-color: var(--dev-accent); background: color-mix(in srgb, var(--dev-accent) 8%, var(--dev-bg)); }
+.devtools button:active:not(:disabled) { background: color-mix(in srgb, var(--dev-accent) 16%, var(--dev-bg)); }
+.devtools :focus-visible { outline: 2px solid var(--dev-accent); outline-offset: 3px; }
+.devtools :disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 768px) { .devtools--desktop { --dev-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); } }
+@media (prefers-reduced-motion: reduce) { .devtools button { transition: none; } }
+
+/* En escritorio, las herramientas no cubren el perfil ni las conexiones. */
+@media (min-width: 769px) {
+  .devtools--desktop .devtools__fab, .devtools--desktop .devtools__panel { left: auto; right: 16px; }
+}
+
+.devtools__fab { touch-action: none; user-select: none; cursor: grab; }
+.devtools__fab.is-dragging { cursor: grabbing; }
+.devtools.devtools--positioned .devtools__panel { left: var(--dev-panel-left); right: auto; top: var(--dev-panel-top); bottom: var(--dev-panel-bottom); max-height: var(--dev-panel-height); }

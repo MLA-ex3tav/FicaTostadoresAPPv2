@@ -1,25 +1,24 @@
-import { getConfig } from "../lib/config";
 import {
   initialChecks,
   runConnectionChecks,
   summarizeChecks,
   type CheckStatus,
   type ConnectionCheck,
-  type OverallStatus,
 } from "../lib/connections";
 import { getNetworkState, onNetworkChange } from "../lib/network";
-import { invoke } from "../lib/runtime";
+import { clearRejectedOps, listRejectedOps, pendingCount } from "../lib/offline-queue";
 import { renderIcon } from "./icons";
-import { checkAppUpdates } from "../services/updater";
-import { syncNow } from "../services/queue-executors";
 import { showToast } from "./toast";
-import { conLoader } from "./loader";
+import { pageSlice, renderPagination } from "./pagination";
 
 const PANEL_ID = "conexiones-list";
+
+const CONEXIONES_PAG_KEY = "conexiones";
 
 let running = false;
 let lastRunAt: number | null = null;
 let lastChecks: ConnectionCheck[] | null = null;
+let progressChecks: ConnectionCheck[] | null = null;
 
 function escapeHtml(value: string): string {
   const entities: Record<string, string> = {
@@ -46,16 +45,16 @@ function statusLabel(status: CheckStatus): string {
   }
 }
 
-function statusPillClass(status: CheckStatus): string {
+function statusTextClass(status: CheckStatus): string {
   switch (status) {
     case "ok":
-      return "status-pill status-pill--done";
+      return "status-text status-text--done";
     case "warn":
-      return "status-pill status-pill--pending";
+      return "status-text status-text--pending";
     case "error":
-      return "status-pill status-pill--error";
+      return "status-text status-text--error";
     case "checking":
-      return "status-pill status-pill--progress";
+      return "status-text status-text--progress";
   }
 }
 
@@ -73,11 +72,21 @@ function renderCheckRow(check: ConnectionCheck): string {
         <span class="conn-row__detail">${escapeHtml(check.detail)}</span>
       </div>
       <div class="conn-row__meta">
-        <span class="${statusPillClass(check.status)}"><span class="status-pill__dot" aria-hidden="true"></span>${statusLabel(check.status)}</span>
+        <span class="${statusTextClass(check.status)}">${statusLabel(check.status)}</span>
         ${latency}
       </div>
     </div>
   `;
+}
+
+function setButtonsLoading(isLoading: boolean): void {
+  const btns = document.querySelectorAll<HTMLButtonElement>(
+    '[data-action="reintentar-conexiones"]',
+  );
+  btns.forEach((btn) => {
+    btn.disabled = isLoading;
+    btn.innerHTML = `${renderIcon("refresh", { size: 16, className: isLoading ? "spin-icon" : "" })} ${isLoading ? "Comprobando…" : "Reintentar conexiones"}`;
+  });
 }
 
 function renderChecks(checks: ConnectionCheck[]): void {
@@ -88,51 +97,173 @@ function renderChecks(checks: ConnectionCheck[]): void {
     ? `Última comprobación: ${new Date(lastRunAt).toLocaleTimeString()}`
     : "Comprobando por primera vez…";
 
+  const pageChecks = pageSlice(CONEXIONES_PAG_KEY, checks);
+
   panel.innerHTML = `
     <div class="conn-list">
-      ${checks.map(renderCheckRow).join("")}
+      ${pageChecks.map(renderCheckRow).join("")}
     </div>
-    <div class="conn-updated">${updated} · Se vuelve a comprobar al abrir esta sección.</div>
+    <div class="pagination-anchor" data-conexiones-pager></div>
+    <div class="conn-updated">${updated} · Usa «Reintentar conexiones» para actualizar.</div>
+    <div class="conn-updated" data-conn-queue></div>
   `;
-}
 
-function updateSidebarStatus(overall: OverallStatus): void {
-  const nameEl = document.getElementById("user-name");
-  const emailEl = document.getElementById("user-email");
-
-  if (nameEl) {
-    nameEl.textContent =
-      overall === "ok"
-        ? "Conectado"
-        : overall === "warn"
-          ? "Conexión parcial"
-          : "Sin conexión";
+  const pagerEl = panel.querySelector<HTMLElement>("[data-conexiones-pager]");
+  if (pagerEl) {
+    renderPagination(pagerEl, CONEXIONES_PAG_KEY, checks.length, () => {
+      if (lastChecks) renderChecks(lastChecks);
+    });
   }
 
-  if (emailEl) {
-    const { webUrl } = getConfig();
-    emailEl.textContent = webUrl
-      ? webUrl.replace(/^https?:\/\//, "")
-      : "VITE_WEB_API_URL sin definir";
-  }
+  void renderColaInfo(panel);
 }
 
-export async function runConexiones(): Promise<void> {
-  if (running) return;
-
-  running = true;
+/** Estado de la cola offline: pendientes y operaciones rechazadas. */
+async function renderColaInfo(panel: HTMLElement): Promise<void> {
+  const host = panel.querySelector<HTMLElement>("[data-conn-queue]");
+  if (!host) return;
 
   try {
-    const checks = await conLoader(
-      runConnectionChecks(renderChecks),
-      "Comprobando conexiones…",
-    );
+    const [pendientes, rechazadas] = await Promise.all([
+      pendingCount(),
+      listRejectedOps(),
+    ]);
+
+    if (pendientes === 0 && rechazadas.length === 0) {
+      host.textContent = "Cambios pendientes: ninguno.";
+      return;
+    }
+
+    const partes: string[] = [];
+    if (pendientes > 0) {
+      partes.push(
+        `${pendientes} cambio(s) esperando conexión; se envían solos al reconectar`,
+      );
+    }
+    if (rechazadas.length > 0) {
+      const ultimo = rechazadas[rechazadas.length - 1];
+      partes.push(
+        `${rechazadas.length} rechazado(s) por el servidor (${ultimo.error})`,
+      );
+    }
+
+    host.innerHTML = `<span>${partes.join(" · ")}.</span>${
+      rechazadas.length > 0
+        ? ' <button type="button" class="text-link" data-conn-queue-clear>Limpiar registro</button>'
+        : ""
+    }`;
+
+    host
+      .querySelector<HTMLButtonElement>("[data-conn-queue-clear]")
+      ?.addEventListener("click", async () => {
+        const total = await clearRejectedOps();
+        showToast({
+          title: "Registro limpiado",
+          message: `${total} operación(es) rechazada(s) olvidadas.`,
+          tone: "info",
+        });
+        void renderColaInfo(panel);
+      });
+  } catch {
+    host.textContent = "";
+  }
+}
+
+function setSidebarChecking(): void {
+  const iconEl = document.getElementById("conn-status-icon");
+
+  if (iconEl) {
+    iconEl.dataset.status = "checking";
+    iconEl.title = "Comprobando conexiones…";
+  }
+}
+
+function updateSidebarStatus(checks: ConnectionCheck[]): void {
+  const overall = summarizeChecks(checks);
+  const iconEl = document.getElementById("conn-status-icon");
+
+  if (iconEl) {
+    iconEl.dataset.status = overall;
+    iconEl.title =
+      overall === "ok"
+        ? "Conexiones operativas"
+        : overall === "warn"
+          ? "Conexión parcial · Ver conexiones en Ajustes"
+          : "Sin conexión · Ver conexiones en Ajustes";
+  }
+}
+
+export async function runConexiones(options: { force?: boolean } = {}): Promise<void> {
+  if (running || (lastChecks && !options.force)) return;
+
+  running = true;
+  setButtonsLoading(true);
+  setSidebarChecking();
+
+  try {
+    // Cada comprobación actualiza su propia fila (sin loader global).
+    const checks = await runConnectionChecks((partial) => {
+      progressChecks = partial;
+      renderChecks(partial);
+    });
     lastRunAt = Date.now();
     lastChecks = checks;
     renderChecks(checks);
-    updateSidebarStatus(summarizeChecks(checks));
+    updateSidebarStatus(checks);
   } finally {
+    progressChecks = null;
     running = false;
+    setButtonsLoading(false);
+  }
+}
+
+/**
+ * Vuelve a pintar el estado actual de las conexiones en su panel dentro de
+ * Ajustes. Si nunca se han comprobado, muestra el estado inicial "Comprobando…".
+ */
+export function mountConexionesList(): void {
+  renderChecks(progressChecks ?? lastChecks ?? initialChecks());
+  setButtonsLoading(running);
+}
+
+/** Ejecuta un reintento manual de todas las conexiones con notificación de estado. */
+export async function reintentarConexiones(): Promise<void> {
+  if (running) return;
+
+  showToast({
+    title: "Comprobando conexiones",
+    message: "Verificando estado de red y servicios web…",
+    tone: "info",
+    icon: "refresh",
+    durationMs: 3000,
+  });
+
+  await runConexiones({ force: true });
+
+  if (lastChecks) {
+    const overall = summarizeChecks(lastChecks);
+    if (overall === "ok") {
+      showToast({
+        title: "Conexiones operativas",
+        message: "Todos los servicios responden correctamente.",
+        tone: "success",
+        icon: "check",
+      });
+    } else if (overall === "warn") {
+      showToast({
+        title: "Conexión parcial",
+        message: "Algunos servicios tienen advertencias o latencia alta.",
+        tone: "warning",
+        icon: "information",
+      });
+    } else {
+      showToast({
+        title: "Problemas de conexión",
+        message: "Uno o más servicios reportaron error.",
+        tone: "error",
+        icon: "close",
+      });
+    }
   }
 }
 
@@ -155,71 +286,18 @@ function applyRedStatus(): void {
           : "Sin conexión de red",
   };
   renderChecks([...lastChecks]);
-}
-
-function isTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
-
-function syncNowAction(): void {
-  void conLoader(syncNow(), "Sincronizando cambios pendientes…").then(
-    ({ sent, failed }) => {
-      showToast({
-        title: sent + failed === 0 ? "Todo sincronizado" : "Sincronización completada",
-        message:
-          sent + failed === 0
-            ? "No hay cambios pendientes."
-            : `${sent} cambio(s) enviado(s).${failed > 0 ? ` ${failed} pendiente(s) de reintento.` : ""}`,
-        tone: sent + failed === 0 ? "success" : failed > 0 ? "warning" : "success",
-      });
-    },
-  );
-}
-
-async function toggleAutostart(): Promise<void> {
-  if (!isTauriRuntime()) {
-    showToast({
-      title: "No disponible en navegador",
-      message: "Esta opción solo está disponible en la aplicación de escritorio.",
-      tone: "warning",
-    });
-    return;
-  }
-
-  try {
-    const current = await invoke<boolean>("get_autostart");
-    await invoke<void>("set_autostart", { enabled: !current });
-    showToast({
-      title: current ? "Autostart desactivado" : "Autostart activado",
-      message: current
-        ? "La app ya no se iniciará con Windows."
-        : "La app se iniciará automáticamente al iniciar sesión en Windows.",
-      tone: "success",
-    });
-  } catch (error) {
-    showToast({
-      title: "No se pudo cambiar el autostart",
-      message: error instanceof Error ? error.message : String(error),
-      tone: "error",
-    });
-  }
+  updateSidebarStatus([...lastChecks]);
 }
 
 export function initConexionesView(): void {
-  renderChecks(initialChecks());
-
-  document
-    .querySelector('[data-action="check-updates"]')
-    ?.addEventListener("click", () => void checkAppUpdates(true));
-
-  // Acciones del sistema de seguridad (botones declarados en index.html).
-  document
-    .querySelector('[data-action="sync-now"]')
-    ?.addEventListener("click", syncNowAction);
-
-  document
-    .querySelector('[data-action="toggle-autostart"]')
-    ?.addEventListener("click", () => void toggleAutostart());
+  // Delegación a nivel de documento: el botón de reintento vive dentro de la
+  // sección Ajustes y se vuelve a renderizar cada vez que se cambia de pestaña.
+  document.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('[data-action="reintentar-conexiones"]')) {
+      void reintentarConexiones();
+    }
+  });
 
   onNetworkChange(() => applyRedStatus());
 }

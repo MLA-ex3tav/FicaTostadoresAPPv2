@@ -1,0 +1,38 @@
+.fica-pdf__toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 8px 14px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-secondary); font-size: 12px; flex-shrink: 0; }
+.fica-pdf__group { display: flex; align-items: center; gap: 6px; }
+.fica-pdf__moneda { gap: 6px; }
+.fica-pdf__moneda-label { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.fica-pdf__moneda-select { height: 26px; padding: 0 24px 0 8px; border: none; border-radius: 6px; background-color: var(--bg-card); color: var(--text-primary); font: inherit; font-size: 11px; font-weight: 600; line-height: 1; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%239aa2ab' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5L8 10l3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 8px center; background-size: 10px 10px; cursor: pointer; transition: border-color .16s ease, color .16s ease; }
+.fica-pdf__moneda-select:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.fica-pdf__moneda-select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-muted); }
+.fica-pdf__moneda-select:disabled { opacity: .45; cursor: default; }
+.pdf-modal .pdf-modal__action-btn { display: inline-flex; align-items: center; justify-content: center; padding: 0; line-height: 1; border-color: transparent; color: var(--text-secondary); border-radius: 6px; transition: color .16s ease, background-color .16s ease; }
+.pdf-modal .pdf-modal__action-btn svg { display: block; width: 18px; height: 18px; flex-shrink: 0; }
+.pdf-modal .pdf-modal__action-btn:hover:not(:disabled) { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.pdf-modal .pdf-modal__action-btn:hover { border-color: transparent; }
+.fica-pdf__toolbar button:disabled { opacity: .35; cursor: default; }
+.fica-pdf__page-input { width: 40px; padding: 4px 2px; border: 0; border-radius: 5px; text-align: center; background: transparent; color: var(--text-primary); font: inherit; appearance: textfield; }
+.fica-pdf__page-input:hover, .fica-pdf__page-input:focus { outline: none; color: var(--accent); }
+.fica-pdf__page-input::-webkit-inner-spin-button { appearance: none; }
+.fica-pdf__zoom { width: 58px; padding: 6px 3px; border: none; border-radius: 5px; text-align: center; background: var(--bg-card); color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums; }
+.fica-pdf__zoom:hover { border-color: var(--accent); }
+.fica-pdf__zoom:focus { outline: none; border-color: var(--accent); }
+.fica-pdf__zoom:disabled { opacity: .5; }
+.pdf-modal__header .pdf-modal__header-info { flex: 1; min-width: 0; }
+.pdf-modal__header .pdf-modal__title { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-primary); font-size: .92rem; font-weight: 650; font-family: var(--font-sans); cursor: text; }
+.pdf-modal__header .pdf-modal__title:hover { border-color: var(--border-subtle); background: var(--bg-hover); }
+.pdf-modal__header .pdf-modal__title:focus { outline: none; border-color: var(--accent); background: var(--bg-card); }
+.fica-pdf__status { padding: 5px 14px; font-size: 11px; color: var(--text-muted); background: var(--bg-card); flex-shrink: 0; }
+.fica-pdf__viewport { flex: 1; min-height: 0; overflow: auto; background: #303030; overscroll-behavior: contain; }
+.fica-pdf__sheet { width: max-content; min-width: 100%; padding: 24px; box-sizing: border-box; }
+.fica-pdf__sheet canvas { display: block; margin: 0 auto; background: white; box-shadow: 0 3px 16px #0004; }
+.fica-pdf__print-frame { position: fixed; width: 1px; height: 1px; bottom: 0; left: 0; border: 0; opacity: 0; pointer-events: none; }
+@media (max-width: 540px) { .fica-pdf__toolbar { gap: 6px; padding: 6px; } .fica-pdf__group { gap: 2px; } .fica-pdf__toolbar .pdf-modal__action-btn { width: 30px; } .fica-pdf__moneda-label { display: none; } }
+
+.pdf-modal.pdf-modal--embedded { position: static; display: flex; padding: 0; width: 100%; height: 100%; min-height: 0; background: transparent; backdrop-filter: none; z-index: auto; }
+.pdf-modal--embedded .pdf-modal__panel { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
+.pdf-modal--embedded .pdf-modal__header { display: none; }
+.pdf-modal--embedded .fica-pdf__toolbar { gap: 4px 8px; padding: 6px; }
+.pdf-modal--embedded .fica-pdf__status { display: none; }
+.pdf-modal--embedded .fica-pdf__sheet { padding: 10px; }
+.ot-route__custom-pdf { display: flex; flex: 1; min-height: 0; overflow: hidden; }

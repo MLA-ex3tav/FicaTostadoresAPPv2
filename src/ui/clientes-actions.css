@@ -1,0 +1,32 @@
+/* Acciones de las tablas de clientes y soporte: etiquetas claras y superficies neutras. */
+:is(#clientes-list, #soporte-list) .cliente-actions { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+:is(#clientes-list, #soporte-list) .cliente-contact {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: auto; height: 32px; padding: 0 9px;
+  border: 1px solid transparent; border-radius: 7px;
+  background: transparent; color: var(--text-secondary);
+  font-size: 11px; font-weight: 500; line-height: 1;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+:is(#clientes-list, #soporte-list) .cliente-contact svg { width: 16px; height: 16px; flex-shrink: 0; }
+:is(#clientes-list, #soporte-list) .cliente-contact:hover { background: var(--bg-card); border-color: var(--border-subtle); color: var(--accent); transform: none; }
+:is(#clientes-list, #soporte-list) .cliente-contact:active { transform: none; background: var(--bg-hover); }
+:is(#clientes-list, #soporte-list) .cliente-contact:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(#clientes-list, #soporte-list) .cliente-contact--history { background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-primary); }
+:is(#clientes-list, #soporte-list) .cliente-contact--history:hover { border-color: var(--accent); }
+:is(#clientes-list, #soporte-list) .cliente-actions__divider { width: 1px; height: 16px; margin: 0 3px; background: var(--border-subtle); }
+@media (prefers-reduced-motion: reduce) { :is(#clientes-list, #soporte-list) .cliente-contact { transition: none; } }
+
+:is(#clientes-list, #soporte-list) .cliente-contact { border-color: var(--border-subtle); background: var(--bg-card); padding: 0 11px; gap: 8px; }
+:is(#clientes-list, #soporte-list) .cliente-contact__chevron { width: 12px; height: 12px; transform: rotate(90deg); color: var(--text-muted); margin-left: 4px; }
+:is(#clientes-list, #soporte-list) .cliente-contact:disabled { opacity: .45; cursor: not-allowed; }
+.clientes-context-menu, .clientes-context-menu .context-menu__submenu { min-width: 190px; padding: 6px; border-radius: 16px; border: none; background: var(--bg-card); }
+.clientes-context-menu .context-menu__item { min-height: 36px; padding: 9px 10px; gap: 10px; border-radius: 12px; font-size: 12px; font-weight: 500; }
+.clientes-context-menu .context-menu__icon { color: var(--text-muted); }
+.clientes-context-menu .context-menu__item--danger .context-menu__icon { color: inherit; }
+.clientes-context-menu .context-menu__separator { margin: 6px 8px; }
+.clientes-context-menu .context-menu__item-wrap:focus-within > .context-menu__submenu { display: block; opacity: 1; visibility: visible; pointer-events: auto; }
+
+.cliente-historial__pager { flex-shrink: 0; padding: 0 18px 14px; }
+.cliente-historial__pager:empty { display: none; }
+.cliente-historial__pager .pagination { padding-top: 12px; border-top: 1px solid var(--border-subtle); }

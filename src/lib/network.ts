@@ -18,7 +18,16 @@ export type NetworkState = "online" | "degraded" | "offline";
 const PROBE_MIN_MS = 15_000;
 const PROBE_MAX_MS = 120_000;
 
-let state: NetworkState = navigator.onLine ? "online" : "offline";
+function initialNetworkState(): NetworkState {
+  try {
+    if (typeof navigator !== "undefined" && "onLine" in navigator) {
+      return navigator.onLine ? "online" : "offline";
+    }
+  } catch {}
+  return "online";
+}
+
+let state: NetworkState = initialNetworkState();
 let probeTimer: number | null = null;
 let probing = false;
 let started = false;
