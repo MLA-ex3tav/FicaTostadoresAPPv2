@@ -444,13 +444,15 @@ export function createDevSolicitud(tipo: "cotizacion" | "soporte" | "mantencion"
   const id = `${soporte ? "SOP" : "COT"}-DEV-${crypto.randomUUID()}`;
   let folio = id;
   let folioOt: string | undefined;
-  if (!soporte) {
+  if (ot) {
+    folioOt = reservarFolioOt(current);
+    folio = folioOt;
+  } else if (!soporte) {
     let numero = current.folios.cotizacion;
     const ocupados = new Set(Object.values(current.solicitudes).map((item) => item.folio));
     while (ocupados.has(formatFolio(numero))) numero += 1;
     folio = formatFolio(numero);
     current.folios.cotizacion = numero + 1;
-    if (ot) folioOt = reservarFolioOt(current);
   }
   current.solicitudes[id] = {
     id, folio, estado: ot ? "aprobada_ot" : "pendiente", enOT: ot,
@@ -655,6 +657,14 @@ export async function handleDevRequest(
         }
         asegurarFolioOt(current, existing);
       }
+      // Igual que la web: una OT sin cotización recibe número CO al volver.
+      const vuelve = !["aprobada_ot", "en_produccion", "terminada", "entregada"].includes(estado);
+      if (vuelve && /^OT\b/.test(String(existing.folio ?? ""))) {
+        existing.folio = formatFolio(current.folios.cotizacion);
+        current.folios.cotizacion += 1;
+        persistStore();
+        return json({ ok: true, folio: existing.folio });
+      }
       persistStore();
     }
     return json({ ok: true });
@@ -764,6 +774,7 @@ export async function handleDevRequest(
         );
       }
 
+      if (/^OT\b/.test(String(existing.folio ?? ""))) existing.folio = nuevoFolioOt;
       existing.folioOt = nuevoFolioOt;
       existing.folioOtManual = true;
       current.folios.ot = Math.max(current.folios.ot, manualOtNumero + 1);
@@ -788,7 +799,7 @@ export async function handleDevRequest(
       if (numeroCm !== null && current.folios.mantenimiento === numeroCm + 1) {
         current.folios.mantenimiento = numeroCm;
       }
-      const numeroCo = item.folio ? parseFolio(item.folio) : null;
+      const numeroCo = item.folio ? parseFolio(item.folio, "cotizacion") : null;
       if (numeroCo !== null && current.folios.cotizacion === numeroCo + 1) {
         current.folios.cotizacion = numeroCo;
       }
@@ -840,7 +851,8 @@ export async function handleDevRequest(
   }
 
   if (path === "/api/electron/solicitudes" && method === "POST") {
-    const estado = String(body.estado ?? "aprobada_ot");
+    // Igual que la web: sin estado se registra una cotización pendiente.
+    const estado = String(body.estado ?? "pendiente");
     const enOT = typeof body.enOT === "boolean" ? body.enOT : estado === "aprobada_ot";
     const esMantenimiento = body.esMantenimiento === true;
     const manualTexto = String(body.numeroCotizacion ?? "").trim();
@@ -891,8 +903,13 @@ export async function handleDevRequest(
       }
     }
 
+    const sinCotizacion =
+      body.sinCotizacion === true && enOT && !esMantenimiento && manualNumero === null;
+
     if (!existing) {
-      if (esMantenimiento) {
+      if (sinCotizacion) {
+        // OT directa: sin número CO; el folio es el de la OT (más abajo).
+      } else if (esMantenimiento) {
         const numero = manualNumero ?? current.folios.mantenimiento;
         folio = formatFolioCm(numero);
 
@@ -935,6 +952,7 @@ export async function handleDevRequest(
         } else {
           folioOt = reservarFolioOt(current);
         }
+        if (sinCotizacion) folio = folioOt;
       }
     } else if (enOT && !folioOt) {
       if (folioOtSolicitado) {
@@ -959,6 +977,7 @@ export async function handleDevRequest(
       estado,
       createdAt: body.createdAt ?? existing?.createdAt ?? new Date().toISOString(),
     };
+    delete current.solicitudes[id].sinCotizacion;
     persistStore();
     return json({ ok: true, id, estado, folio, folioOt });
   }

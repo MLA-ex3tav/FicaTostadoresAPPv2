@@ -28,6 +28,15 @@ describe("edición de cotizaciones", () => {
     });
   });
 
+  it("en pesos manda el precio acordado sobre el equivalente guardado", () => {
+    expect(
+      storedPricesFromLine({ unitPrice: 1_000_000, unitPriceClp: 1_190_000 }, "CLP"),
+    ).toEqual({ storedUnitPriceClp: 1_000_000 });
+    expect(storedPricesFromLine({ unitPrice: 1_000_000 }, "CLP")).toEqual({
+      storedUnitPriceClp: 1_000_000,
+    });
+  });
+
   it("congela el precio USD y el CLP equivalente", () => {
     expect(
       storedPricesFromLine(

@@ -8,6 +8,8 @@ import { conLoader } from "./loader";
 import { showToast } from "./toast";
 import { openContextMenu, type ContextMenuItem } from "./context-menu";
 import { showConfirmDialog, showPromptDialog } from "./confirm-dialog";
+import { PROFILE_COLORS } from "./operador-select-modal";
+import { abrirVentana, marcarError } from "./ventana";
 import { createTabSlider } from "./tab-slider";
 import {
   getGmailEmail,
@@ -160,92 +162,61 @@ function foliosMarkup(): string {
 }
 
 function abrirFoliosModal(panel: HTMLElement): void {
-  if (!foliosState || foliosOffline || document.querySelector(".folios-dialog")) return;
+  if (!foliosState || foliosOffline || document.querySelector("#folio-cotizacion")) return;
   const trigger = document.activeElement as HTMLElement | null;
-  const dialog = document.createElement("dialog");
-  dialog.className = "folios-dialog";
-  dialog.setAttribute("aria-labelledby", "folios-title");
-  const cotizacion = escapeHtml(foliosState.cotizacion.folio);
-  const ot = escapeHtml(foliosState.ot.folio);
-  const disabled = false;
-  dialog.innerHTML = `
-    <form>
-      <div class="folios-dialog__header">
-        <div><span class="folios-dialog__eyebrow">Documentos · Producción</span><h2 id="folios-title">Editar numeración</h2></div>
-        <button type="button" class="app-close-btn precio-dialog__close" data-close aria-label="Cerrar" title="Cerrar">${renderIcon("x", { size: 18 })}</button>
-      </div>
-      <p>Elige el número que llevará el próximo documento de cada tipo.</p>
-      <div class="ajustes__fields-grid ajustes__fields-grid--folios">
-        <label class="ajustes__field">
-          <span class="ajustes__field-label">Próxima cotización</span>
-          <input
-            class="form-input"
-            id="folio-cotizacion"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            maxlength="14"
-            placeholder="CO 03240"
-            value="${cotizacion}"
-            ${disabled ? "disabled" : ""}
-          />
-          <span class="ajustes__field-hint">Formato CO 03240</span>
-        </label>
-        <label class="ajustes__field">
-          <span class="ajustes__field-label">Próxima OT</span>
-          <input
-            class="form-input"
-            id="folio-ot"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            maxlength="14"
-            placeholder="OT 1286"
-            value="${ot}"
-            ${disabled ? "disabled" : ""}
-          />
-          <span class="ajustes__field-hint">Formato OT 1286</span>
-        </label>
-      </div>
-      <div class="ajustes__item-actions ajustes__item-actions--bottom">
-        <button class="btn btn--primary btn--sm" type="submit" data-folios-guardar ${disabled ? "disabled" : ""}>
-          ${renderIcon("check", { size: 14 })} ${foliosSaving ? "Guardando…" : "Guardar numeración"}
-        </button>
-      </div>
+  const campo = (id: string, etiqueta: string, valor: string, ejemplo: string): string => `
+    <div class="ventana__campo">
+      <label class="ventana__etiqueta" for="${id}">${etiqueta}</label>
+      <input id="${id}" type="text" autocomplete="off" spellcheck="false" maxlength="14"
+        placeholder="${ejemplo}" value="${escapeHtml(valor)}" style="font-variant-numeric:tabular-nums" />
+      <p class="ventana__pista">Formato ${ejemplo}</p>
+    </div>`;
 
-      <p data-folios-error role="alert" hidden></p>
-      <p class="folios-dialog__note">Puedes poner cualquier número. Si ya está en uso, se guarda igualmente y se te avisará.</p>
-    </form>`;
-  document.body.append(dialog);
-  const close = () => { if (!foliosSaving) dialog.close(); };
-  dialog.querySelector("[data-close]")?.addEventListener("click", close);
-  dialog.addEventListener("cancel", (event) => { if (foliosSaving) event.preventDefault(); });
-  dialog.addEventListener("close", () => { dialog.remove();
-    if (trigger?.isConnected) trigger.focus();
-    else panel.querySelector<HTMLButtonElement>("[data-folios-editar]")?.focus(); });
-  dialog.querySelector("form")?.addEventListener("submit", async (event) => {
+  const { overlay, cerrar } = abrirVentana({
+    titulo: "Editar numeración",
+    detalle: "El número que llevará el próximo documento de cada tipo.",
+    cuerpoHtml: `
+      <form novalidate>
+        <div class="ventana__cuerpo">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+            ${campo("folio-cotizacion", "Próxima cotización", foliosState.cotizacion.folio, "CO 03240")}
+            ${campo("folio-ot", "Próxima OT", foliosState.ot.folio, "OT 1286")}
+          </div>
+          <p class="ventana__pista">Si un número ya está en uso, se avisa antes de guardar.</p>
+          <p class="ventana__error" data-folios-error role="alert" hidden></p>
+        </div>
+        <footer class="ventana__pie">
+          <button type="button" class="btn btn--secondary" data-cerrar>Cancelar</button>
+          <button type="submit" class="btn btn--primary" data-folios-guardar>Guardar</button>
+        </footer>
+      </form>`,
+    alCerrar: () => {
+      if (trigger?.isConnected) trigger.focus();
+      else panel.querySelector<HTMLButtonElement>("[data-folios-editar]")?.focus();
+    },
+  });
+
+  overlay.querySelector("form")!.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (foliosSaving) return;
-    const controls = dialog.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button");
+    const controls = overlay.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button");
     controls.forEach((control) => { control.disabled = true; });
-    const submit = dialog.querySelector<HTMLButtonElement>("[data-folios-guardar]")!;
-    const label = submit.innerHTML;
+    const submit = overlay.querySelector<HTMLButtonElement>("[data-folios-guardar]")!;
     submit.textContent = "Guardando…";
-    const error = dialog.querySelector<HTMLElement>("[data-folios-error]")!;
+    const error = overlay.querySelector<HTMLElement>("[data-folios-error]")!;
     error.hidden = true;
     try {
-      if (await guardarFolios(panel, dialog)) dialog.close();
+      if (await guardarFolios(panel, overlay)) cerrar();
     } catch {
       error.textContent = "No se pudo guardar. Revisa la conexión e inténtalo nuevamente.";
       error.hidden = false;
     } finally {
       foliosSaving = false;
-      submit.innerHTML = label;
+      submit.textContent = "Guardar";
       controls.forEach((control) => { control.disabled = false; });
     }
   });
-  dialog.showModal();
-  dialog.querySelector<HTMLInputElement>("input")?.focus();
+  overlay.querySelector<HTMLInputElement>("#folio-cotizacion")?.focus();
 }
 
 function formatoFechaHora(date: Date): string {
@@ -902,7 +873,7 @@ function renderAjustes(panel: HTMLElement): void {
         { separator: true },
         {
           label: "Vaciar backup local",
-          icon: "close",
+          icon: "trash",
           danger: true,
           disabled: backupBusy || !backupStats || backupStats.total === 0,
           onClick: () => void limpiarBackup(panel),
@@ -1834,61 +1805,56 @@ function abrirPerfilModal(
   operador?: OperadorAdmin,
 ): Promise<{ nombre: string; color: string } | null> {
   return new Promise((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.className = "precio-dialog catalogo-editor";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", operador ? "Editar perfil" : "Nuevo perfil");
+    let resultado: { nombre: string; color: string } | null = null;
+    const actual = (operador?.color ?? PROFILE_COLORS[0].value).toUpperCase();
+    // Un color antiguo que no está en la paleta se conserva como opción.
+    const colores = PROFILE_COLORS.some(({ value }) => value === actual)
+      ? PROFILE_COLORS
+      : [{ value: actual, name: "Color actual" }, ...PROFILE_COLORS];
 
-    overlay.innerHTML = `
-      <div class="precio-dialog__panel">
-        <header class="precio-dialog__header">
-          <div class="precio-dialog__head">
-            <h3 class="precio-dialog__title">${operador ? "Editar perfil" : "Nuevo perfil"}</h3>
-            <p class="precio-dialog__product">Nombre y color del perfil de revisión.</p>
+    const { overlay, cerrar } = abrirVentana({
+      titulo: operador ? "Editar perfil" : "Nuevo perfil",
+      cuerpoHtml: `
+        <form novalidate>
+          <div class="ventana__cuerpo">
+            <div class="ventana__campo" data-campo-nombre>
+              <label class="ventana__etiqueta" for="perfil-nombre">Nombre</label>
+              <input id="perfil-nombre" type="text" maxlength="80" autocomplete="off" value="${escapeHtml(operador?.nombre ?? "")}" placeholder="Ej. Camila" />
+              <p class="ventana__error" role="alert" hidden></p>
+            </div>
+            <fieldset class="perfil-colores">
+              <legend class="ventana__etiqueta">Color</legend>
+              ${colores
+                .map(
+                  ({ value, name }) => `<label class="operador-modal__swatch" style="--swatch-color:${escapeHtml(value)}" title="${name}"><input type="radio" name="color" value="${escapeHtml(value)}" aria-label="${name}" ${value === actual ? "checked" : ""}><span></span></label>`,
+                )
+                .join("")}
+            </fieldset>
           </div>
-          <button type="button" class="app-close-btn precio-dialog__close" data-close aria-label="Cerrar" title="Cerrar">${renderIcon("x", { size: 18 })}</button>
-        </header>
-        <div class="precio-dialog__body">
-          <label class="precio-dialog__field">
-            <span class="precio-dialog__label">Nombre</span>
-            <input class="editar-producto__input" type="text" data-perfil-nombre maxlength="80" value="${escapeHtml(operador?.nombre ?? "")}" placeholder="Ej. Camila" />
-          </label>
-          <label class="precio-dialog__field">
-            <span class="precio-dialog__label">Color</span>
-            <input class="form-input" type="color" data-perfil-color value="${escapeHtml(operador?.color ?? "#E8873A")}" style="max-width:120px;padding:4px;" />
-          </label>
-        </div>
-        <footer class="precio-dialog__footer">
-          <button type="button" class="btn btn--secondary" data-close>Cancelar</button>
-          <button type="button" class="btn btn--primary" data-ok>Guardar</button>
-        </footer>
-      </div>`;
+          <footer class="ventana__pie">
+            <button type="button" class="btn btn--secondary" data-cerrar>Cancelar</button>
+            <button type="submit" class="btn btn--primary">Guardar</button>
+          </footer>
+        </form>`,
+      alCerrar: () => resolve(resultado),
+    });
 
-    const close = (value: { nombre: string; color: string } | null): void => {
-      document.removeEventListener("keydown", onKey);
-      overlay.remove();
-      resolve(value);
-    };
-    const save = (): void => {
-      const nombre = overlay.querySelector<HTMLInputElement>("[data-perfil-nombre]")?.value.trim() ?? "";
-      const color = overlay.querySelector<HTMLInputElement>("[data-perfil-color]")?.value ?? "#E8873A";
+    const campo = overlay.querySelector<HTMLElement>("[data-campo-nombre]")!;
+    const input = overlay.querySelector<HTMLInputElement>("#perfil-nombre")!;
+    input.addEventListener("input", () => marcarError(campo, null));
+    overlay.querySelector("form")!.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const nombre = input.value.trim();
       if (!nombre) {
-        showToast({ title: "Falta el nombre", message: "Escribe un nombre para el perfil.", tone: "warning" });
+        marcarError(campo, "Escribe un nombre.");
         return;
       }
-      close({ nombre, color });
-    };
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") close(null);
-      if (event.key === "Enter") { event.preventDefault(); save(); }
-    };
-
-    overlay.querySelectorAll("[data-close]").forEach((btn) => btn.addEventListener("click", () => close(null)));
-    overlay.querySelector("[data-ok]")?.addEventListener("click", save);
-    document.addEventListener("keydown", onKey);
-    document.body.appendChild(overlay);
-    setTimeout(() => overlay.querySelector<HTMLInputElement>("[data-perfil-nombre]")?.focus(), 60);
+      const color = overlay.querySelector<HTMLInputElement>('input[name="color"]:checked')?.value ?? actual;
+      resultado = { nombre, color };
+      cerrar();
+    });
+    input.focus();
+    input.select();
   });
 }
 

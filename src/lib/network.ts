@@ -15,8 +15,8 @@ import { pingWeb } from "./web-api";
 
 export type NetworkState = "online" | "degraded" | "offline";
 
-const PROBE_MIN_MS = 15_000;
-const PROBE_MAX_MS = 120_000;
+const PROBE_ONLINE_MS = 120_000;
+const PROBE_DEGRADED_MS = 30_000;
 
 function initialNetworkState(): NetworkState {
   try {
@@ -65,19 +65,23 @@ function scheduleProbe(delayMs: number): void {
 /** Sonda real contra la API web. */
 export async function probeNow(): Promise<NetworkState> {
   if (probing) return state;
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    scheduleProbe(PROBE_ONLINE_MS);
+    return state;
+  }
   probing = true;
   try {
     const result = await pingWeb();
     if (result.ok) {
       setState("online");
-      scheduleProbe(PROBE_MIN_MS);
+      scheduleProbe(PROBE_ONLINE_MS);
     } else {
       setState(navigator.onLine ? "degraded" : "offline");
-      scheduleProbe(PROBE_MAX_MS);
+      scheduleProbe(PROBE_DEGRADED_MS);
     }
   } catch {
     setState(navigator.onLine ? "degraded" : "offline");
-    scheduleProbe(PROBE_MAX_MS);
+    scheduleProbe(PROBE_DEGRADED_MS);
   } finally {
     probing = false;
   }
@@ -87,13 +91,13 @@ export async function probeNow(): Promise<NetworkState> {
 /** El heartbeat/polling informan éxito: se considera online. */
 export function reportSuccess(): void {
   setState("online");
-  scheduleProbe(PROBE_MIN_MS);
+  scheduleProbe(PROBE_ONLINE_MS);
 }
 
 /** Fallo de una llamada a la red: degradado u offline según el navegador. */
 export function reportFailure(): void {
   setState(navigator.onLine ? "degraded" : "offline");
-  scheduleProbe(PROBE_MAX_MS);
+  scheduleProbe(PROBE_DEGRADED_MS);
 }
 
 /** Inicializa el monitor (eventos de red + sonda inicial). */

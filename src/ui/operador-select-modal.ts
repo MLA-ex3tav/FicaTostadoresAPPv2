@@ -21,7 +21,7 @@ export function initials(nombre: string): string {
   return (parts[0][0] + (parts[1]?.[0] ?? "")).toUpperCase();
 }
 
-const PROFILE_COLORS = [
+export const PROFILE_COLORS = [
   { value: "#E8873A", name: "Naranja" },
   { value: "#3B82F6", name: "Azul" },
   { value: "#10B981", name: "Verde" },

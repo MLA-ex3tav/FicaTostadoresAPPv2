@@ -1,6 +1,6 @@
 import { renderIcon } from "./icons";
 import { animate } from "motion";
-import { EASE_OUT, animateModalOut } from "./motion";
+import { EASE_OUT, animateModalIn, animateModalOut } from "./motion";
 import { trapFocus } from "./focus-trap";
 
 export interface UpdateModalOptions {
@@ -129,19 +129,7 @@ export function openUpdateModal(options: UpdateModalOptions): UpdateModalHandle 
   // Entrada: tarjeta y contenido con una animación breve.
   const reduceMotion =
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  animate(overlay, { opacity: [0, 1] }, { duration: 0.24, ease: EASE_OUT });
-  const inner = overlay.querySelector<HTMLElement>(".update-screen__inner");
-  if (inner) {
-    animate(
-      inner,
-      {
-        opacity: [0, 1],
-        y: reduceMotion ? [0, 0] : [12, 0],
-        scale: reduceMotion ? [1, 1] : [0.985, 1],
-      },
-      { duration: 0.4, ease: EASE_OUT },
-    );
-  }
+  animateModalIn(overlay, ".update-screen__inner");
   const body = overlay.querySelector<HTMLElement>(".update-screen__body");
   if (body) {
     animate(

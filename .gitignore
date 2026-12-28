@@ -49,6 +49,8 @@ src-tauri/gen/schemas
 src-tauri/gen/android
 src-tauri/gen/apple
 *.sig
+/*.exe
+/*.msi
 latest.json
 *.key
 *.key.pub

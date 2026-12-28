@@ -82,12 +82,6 @@ export function setBulkActions(viewId: string, actions: BulkAction[]): void {
   bulkByView.set(viewId, actions);
 }
 
-/** ¿Está activa la vista indicada? (para registrar sus acciones masivas). */
-export function isViewActive(viewId: string): boolean {
-  const el = document.querySelector<HTMLElement>(`.view[data-view="${viewId}"]`);
-  return Boolean(el?.classList.contains("view--active"));
-}
-
 function activeViewBulkActions(): BulkAction[] {
   const active = document.querySelector<HTMLElement>(".view--active");
   const viewId = active?.dataset.view;

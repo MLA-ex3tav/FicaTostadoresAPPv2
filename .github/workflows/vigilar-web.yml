@@ -1,0 +1,36 @@
+name: "Vigilar web"
+
+# Si la web se cae, vuelve a publicar la misma versión en Vercel.
+# Horario en UTC. Cada revisión gasta 1 minuto de GitHub Actions (~900 al mes
+# de los 2.000 gratis, que se comparten con las compilaciones).
+on:
+  schedule:
+    - cron: "7,37 11-23 * * 1-6" # lunes a sábado, de día en Chile: cada 30 min
+    - cron: "7 1-9/2 * * *" # noche: cada 2 horas
+    - cron: "7 11-23/2 * * 0" # domingo de día: cada 2 horas
+  workflow_dispatch:
+    inputs:
+      solo_comprobar:
+        description: "Solo comprobar la clave, sin publicar"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vigilar-web
+
+jobs:
+  vigilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: node .github/scripts/vigilar-web.mjs
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          SOLO_COMPROBAR: ${{ inputs.solo_comprobar }}

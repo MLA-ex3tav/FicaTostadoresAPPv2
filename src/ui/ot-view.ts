@@ -1,3 +1,4 @@
+import { htmlSinResultados, htmlVacio } from "./estado-vacio";
 import { documentContactItems } from "./document-contact";
 import { renderLoadingState } from "./loading-state";
 import type { SolicitudRemota } from "../lib/web-api";
@@ -22,12 +23,16 @@ import {
 import { choosePdfMoneda, abrirPdfConMonedas } from "./pdf-currency";
 import { animate } from "motion";
 import { showToast } from "./toast";
+import { textoCorreoDocumento } from "./correo-aprobacion";
+import { htmlDatosDesactualizados, htmlErrorCarga } from "./error-carga";
 import { toastEmailError, toastPdfError } from "./toast-messages";
 import { enviarCorreo, getGmailEmail } from "../lib/email";
+import { enviarConAvion } from "./correo-vuelo";
 import { renderIcon } from "./icons";
 import { setNavBadge } from "./sidebar";
-import { openContextMenu, type ContextMenuItem } from "./context-menu";
+import { agruparMenu, openContextMenu, type ContextMenuItem } from "./context-menu";
 import { openNuevaCotizacion } from "./nueva-cotizacion";
+import { tieneCotizacion } from "../lib/origen-solicitud";
 import { showConfirmDialog, showPromptDialog } from "./confirm-dialog";
 import { compartirPdf } from "./pdf-share";
 import { conLoader } from "./loader";
@@ -254,6 +259,7 @@ function describirOcupanteLocal(item: SolicitudRemota, excluir?: string): string
       : "otra solicitud";
   const referencias = [item.folio, item.folioOt]
     .map((value) => String(value ?? "").trim())
+    .filter((value, indice, lista) => lista.indexOf(value) === indice)
     .filter((value) => value.length > 0 && value !== excluir);
 
   return referencias.length > 0
@@ -406,7 +412,7 @@ function renderOT(state: SolicitudesState): void {
   if (pendientesMod.length > 0) {
     statsList.push({
       id: "modificacion",
-      label: "⚠️ Requieren cambio",
+      label: "Requieren cambio",
       value: String(pendientesMod.length),
       tone: "warning",
       active: currentOtFilter === "modificacion",
@@ -419,6 +425,8 @@ function renderOT(state: SolicitudesState): void {
     { id: "entregada", label: "Entregadas", value: String(entregadas.length), tone: "success", active: currentOtFilter === "entregada" },
   );
 
+  // Sin datos por un error no es cero.
+  if (state.error && items.length === 0) statsList.forEach((card) => { card.value = "—"; });
   renderStats("ot-stats", statsList);
 
   const panel = document.getElementById("ot-list");
@@ -428,13 +436,14 @@ function renderOT(state: SolicitudesState): void {
     if (state.loading) {
       panel.innerHTML = `
         ${renderLoadingState("Cargando órdenes…")}`;
+    } else if (state.error) {
+      panel.innerHTML = htmlErrorCarga("No se pudieron cargar las órdenes de trabajo", state);
     } else {
-      panel.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-state__icon" aria-hidden="true">${renderIcon("information", { size: 26 })}</div>
-          <h2 class="empty-state__title">Sin órdenes de trabajo</h2>
-          <p class="empty-state__text">Aprueba cotizaciones desde la sección Cotizaciones para generar órdenes de trabajo.</p>
-        </div>`;
+      panel.innerHTML = htmlVacio({
+        titulo: "Aún no hay órdenes de trabajo",
+        texto: "Al aprobar una cotización, su orden aparece aquí.",
+        accion: { texto: "Ir a Cotizaciones", pulsa: '.nav-item[data-view="cotizaciones"]' },
+      });
     }
     return;
   }
@@ -448,23 +457,10 @@ function renderOT(state: SolicitudesState): void {
 
   if (filteredItems.length === 0) {
     if (otSearchQuery.trim()) {
-      panel.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-state__icon" aria-hidden="true">${renderIcon("search", { size: 26 })}</div>
-          <h2 class="empty-state__title">Sin resultados</h2>
-          <p class="empty-state__text">No se encontraron órdenes para "${escapeHtml(otSearchQuery.trim())}".</p>
-          <button type="button" class="btn btn--secondary btn--sm" id="ot-btn-clear-search" style="margin-top: 14px;">
-            Limpiar búsqueda
-          </button>
-        </div>`;
-
-      panel.querySelector("#ot-btn-clear-search")?.addEventListener("click", () => {
-        otSearchQuery = "";
-        const input = document.getElementById("ot-search") as HTMLInputElement | null;
-        if (input) input.value = "";
-        resetPage(OT_PAG_KEY);
-        renderOT(state);
-      });
+      panel.innerHTML = htmlSinResultados(
+        `Ninguna orden coincide con “${otSearchQuery.trim()}”.`,
+        "ot-search",
+      );
       return;
     }
 
@@ -475,9 +471,9 @@ function renderOT(state: SolicitudesState): void {
         <div class="empty-state__icon" aria-hidden="true">${renderIcon("information", { size: 26 })}</div>
         <h2 class="empty-state__title">Sin órdenes en "${escapeHtml(activeLabel)}"</h2>
         <p class="empty-state__text">No hay órdenes de trabajo en esta etapa actualmente.</p>
-        <button type="button" class="btn btn--secondary btn--sm" id="ot-btn-clear-empty" style="margin-top: 14px;">
+        <div class="empty-state__actions"><button type="button" class="btn btn--secondary" id="ot-btn-clear-empty">
           Mostrar todas (${items.length})
-        </button>
+        </button></div>
       </div>`;
 
     panel.querySelector("#ot-btn-clear-empty")?.addEventListener("click", () => {
@@ -527,7 +523,7 @@ function renderOT(state: SolicitudesState): void {
       const acciones = `
         <div class="action-cell" style="display:flex;align-items:center;gap:6px;">
           ${needsMod ? `
-            <button class="btn btn--warning btn--sm" data-resolver-mod="${escapeHtml(item.id)}" title="Marcar modificación como atendida / resuelta">
+            <button type="button" class="btn btn--sm decision-btn decision-btn--warning" data-resolver-mod="${escapeHtml(item.id)}" title="Marcar modificación como atendida / resuelta">
               ${renderIcon("check", { size: 14 })} Resolver cambio
             </button>
           ` : ""}
@@ -542,7 +538,7 @@ function renderOT(state: SolicitudesState): void {
       return `<tr data-id="${escapeHtml(item.id)}">
         <td><strong>${cliente}</strong><br><span class="cell-muted">${escapeHtml(numero)}</span>${modAlertHtml}</td>
         <td>${escapeHtml(resumirProductos(item))}</td>
-        <td>${formatFecha(getSolicitudDate(item))}</td>
+        <td class="cell-fecha">${formatFecha(getSolicitudDate(item))}</td>
         <td>${otEstadoTexto(item)}</td>
         <td>${acciones}</td>
       </tr>`;
@@ -550,6 +546,7 @@ function renderOT(state: SolicitudesState): void {
     .join("");
 
   panel.innerHTML = `
+    ${htmlDatosDesactualizados(state)}
     ${filterBannerHtml}
     <div class="data-table-wrap">
       <table class="data-table">
@@ -735,11 +732,32 @@ function renderOT(state: SolicitudesState): void {
         ? item.estado
         : "aprobada_ot";
       const next = siguienteEstado(estado);
-      const menuItems: ContextMenuItem[] = [
+      const emailOt: ContextMenuItem = {
+        label: "Enviar la OT por correo",
+        icon: "send",
+        onClick: () => {
+          void (async () => {
+            const monedaPdf = await choosePdfMoneda(item);
+            if (!monedaPdf) return;
+            await enviarConAvion(String(item.clientEmail), async () => {
+              const { pdf } = await obtenerOrdenTrabajoPdf(item, monedaPdf);
+              await enviarCorreo({
+                to: String(item.clientEmail),
+                ...textoCorreoDocumento(item, "orden de trabajo", pdf.fileName, await getGmailEmail()),
+                pdf,
+              });
+            });
+          })().catch((error) => {
+            toastEmailError(error instanceof Error ? error.message : String(error));
+          });
+        },
+      };
+      const principales: ContextMenuItem[] = [
         { label: "Ver PDF de OT", icon: "fileText", onClick: () => void abrirPdf(id) },
+        { label: "Editar OT", icon: "pencil", onClick: () => openOtEditorModal(item) },
         ...(isTauriDev()
           ? [{
-              label: "Regenerar PDF",
+              label: "Regenerar PDF de OT",
               icon: "refresh" as const,
               onClick: () => {
                 invalidarOrdenTrabajoPdf(id);
@@ -748,8 +766,6 @@ function renderOT(state: SolicitudesState): void {
               },
             }]
           : []),
-        ...documentContactItems(item, "Orden de trabajo Tostadores FICA"),
-        { label: "Editar OT", icon: "gear", onClick: () => openOtEditorModal(item) },
       ];
       const cambios: ContextMenuItem[] = [];
 
@@ -770,11 +786,11 @@ function renderOT(state: SolicitudesState): void {
         });
       }
       cambios.push({
-        label: item.necesitaModificacion ? "Editar modificación pendiente" : "Solicitar cambio",
+        label: item.necesitaModificacion ? "Editar el cambio pendiente" : "Solicitar cambio",
         icon: "alertCircle",
         onClick: async () => {
           const motivo = await showPromptDialog({
-            title: item.necesitaModificacion ? "Editar modificación pendiente" : "Solicitar cambio en la OT",
+            title: item.necesitaModificacion ? "Editar el cambio pendiente" : "Solicitar cambio en la OT",
             defaultValue: item.necesitaModificacion ? String(item.motivoModificacion ?? "") : "",
             fieldLabel: "Cambio solicitado",
             message: "Describe qué necesitas modificar. La orden quedará marcada con un cambio pendiente.",
@@ -799,28 +815,28 @@ function renderOT(state: SolicitudesState): void {
         },
       });
 
+      const etapa: ContextMenuItem[] = [];
       if (next) {
-        menuItems.push({
+        etapa.push({
           label: siguienteLabel(estado),
           icon: "play",
           onClick: () => void avanzar(id, next),
         });
       }
-
       if (estado === "en_produccion" || estado === "terminada") {
         const enProduccion = estado === "en_produccion";
-        menuItems.push({
-          label: enProduccion ? "Volver a por iniciar" : "Volver a producción",
+        etapa.push({
+          label: enProduccion ? "Devolver a «Por iniciar»" : "Devolver a producción",
           icon: "history",
           onClick: () => void avanzar(id, enProduccion ? "aprobada_ot" : "en_produccion"),
         });
       }
-      menuItems.push(...cambios);
 
+      const conCotizacion = tieneCotizacion(item);
       const compartir: ContextMenuItem[] = [
-          {
-            label: "Compartir Cotización",
-            icon: "clipboardList",
+          ...(conCotizacion ? [{
+            label: "Compartir cotización",
+            icon: "clipboardList" as const,
             onClick: () => {
               void (async () => {
                 const monedaPdf = await choosePdfMoneda(item);
@@ -831,9 +847,9 @@ function renderOT(state: SolicitudesState): void {
                 toastPdfError("No se pudo generar la cotización.");
               });
             },
-          },
+          }] : []),
           {
-            label: "Compartir Orden de Trabajo",
+            label: "Compartir OT",
             icon: "fileText",
             onClick: () => {
               void (async () => {
@@ -848,47 +864,15 @@ function renderOT(state: SolicitudesState): void {
           },
       ];
 
-      if (item.clientEmail) {
-        compartir.push({
-          label: "Enviar OT por correo",
-          icon: "fileText",
-          onClick: () => {
-            void (async () => {
-              const monedaPdf = await choosePdfMoneda(item);
-              if (!monedaPdf) return;
-              const { pdf } = await obtenerOrdenTrabajoPdf(item, monedaPdf);
-              const firma = `\n\nSaludos,\nEmpresas Fica\n${await getGmailEmail()}`;
-              await enviarCorreo({
-                to: String(item.clientEmail),
-                subject: `Orden de trabajo ${pdf.fileName} · Empresas Fica`,
-                body: `Hola ${item.clientName ?? ""},\n\nTe adjuntamos la orden de trabajo ${pdf.fileName}.${firma}`,
-                pdf,
-              });
-              showToast({
-                title: "Correo enviado",
-                message: `La orden de trabajo se envió a ${item.clientEmail}.`,
-                tone: "success",
-                icon: "check",
-              });
-            })().catch((error) => {
-              toastEmailError(error instanceof Error ? error.message : String(error));
-            });
-          },
-        });
-      }
-
-      menuItems.push({
-        label: "Documentos PDF",
-        icon: "fileText",
-        children: [
-          {
-            label: "Ver Cotización",
-            icon: "clipboardList",
-            onClick: () => void abrirCotizacionPdf(id),
-          },
+      const documentos: ContextMenuItem[] = [
+        ...(conCotizacion ? [{
+          label: "Ver cotización",
+          icon: "clipboardList" as const,
+          onClick: () => void abrirCotizacionPdf(id),
+        },
           ...(isTauriDev()
             ? [{
-                label: "Regenerar PDF de Cotización",
+                label: "Regenerar PDF de cotización",
                 icon: "refresh" as const,
                 onClick: () => {
                   invalidarCotizacionPdf(id);
@@ -897,33 +881,40 @@ function renderOT(state: SolicitudesState): void {
                 },
               }]
             : []),
-          { separator: true },
-          ...compartir,
+        { separator: true as const }] : []),
+        ...compartir,
+      ];
+
+      const menuItems = agruparMenu(
+        principales,
+        [...etapa, ...cambios],
+        [
+          ...documentContactItems(item, "Orden de trabajo Tostadores FICA", { email: emailOt }),
+          { label: "Documentos PDF", icon: "fileText", children: documentos },
+          {
+            label: "Número y fecha",
+            icon: "hash",
+            children: [
+              { label: "Cambiar N° de OT", icon: "hash", onClick: () => void cambiarNumeroOt(item, id) },
+              { label: "Cambiar fecha de creación", icon: "calendar", onClick: () => void editarFechaCreacion(item) },
+            ],
+          },
         ],
+        [{
+          label: "Eliminar OT",
+          icon: "trash",
+          danger: true,
+          onClick: () => void eliminar(id, String(item.clientName ?? "este cliente")),
+        }],
+      );
+
+      openContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        header: { title: String(item.clientName ?? "").trim() || "Sin nombre", detail: String(item.folioOt ?? item.folio ?? "") },
+        anchor: row,
+        items: menuItems,
       });
-
-      menuItems.push({
-        label: "Cambiar N° de OT",
-        icon: "fileText",
-        onClick: () => void cambiarNumeroOt(item, id),
-      });
-
-      menuItems.push({
-        label: "Cambiar fecha de creación",
-        icon: "history",
-        onClick: () => void editarFechaCreacion(item),
-      });
-
-      menuItems.push({ separator: true });
-
-      menuItems.push({
-        label: "Eliminar OT",
-        icon: "trash",
-        danger: true,
-        onClick: () => void eliminar(id, String(item.clientName ?? "este cliente")),
-      });
-
-      openContextMenu({ x: event.clientX, y: event.clientY, items: menuItems });
     });
   });
 }

@@ -1,6 +1,8 @@
 import { parseTimestampMs } from "./recency";
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
+/** Como se muestran las fechas en los formularios. */
+const FECHA_VISIBLE = /^(\d{2})-(\d{2})-(\d{4})$/;
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -13,11 +15,15 @@ export function todayIso(): string {
 }
 
 /**
- * Normaliza a AAAA-MM-DD una fecha ISO (AAAA-MM-DD o ISO completa), un
+ * Normaliza a AAAA-MM-DD una fecha ISO (AAAA-MM-DD o ISO completa), una
+ * fecha de formulario (DD-MM-AAAA), un
  * timestamp de Firestore o un Date. Devuelve "" si no es válida.
  */
 export function toIsoDate(value: unknown): string {
   if (typeof value === "string") {
+    const visible = FECHA_VISIBLE.exec(value.trim());
+    if (visible) return toIsoDate(`${visible[3]}-${visible[2]}-${visible[1]}`);
+
     const match = ISO_DATE.exec(value.trim());
     if (match) {
       const month = Number(match[2]);

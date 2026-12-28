@@ -72,7 +72,7 @@
 .content { background: var(--bg-main); }
 .view { max-width: 1600px; margin-inline: auto; }
 .view__header { margin-bottom: 24px; padding-bottom: 22px; }
-.view__eyebrow { letter-spacing: .03em; font-size: .73rem; margin-bottom: 8px; text-transform: none; }
+.view__eyebrow { letter-spacing: .03em; font-size: .78rem; margin-bottom: 8px; text-transform: none; }
 .view__eyebrow::before { display: none; }
 .view__title {
   font-family: var(--font-sans);
@@ -85,7 +85,7 @@
 }
 .view__subtitle { max-width: 65ch; color: var(--text-secondary); font-size: .84rem; }
 .sidebar__title { letter-spacing: .015em; }
-.sidebar__group-label { letter-spacing: .1em; font-size: .64rem; }
+.sidebar__group-label { letter-spacing: .08em; font-size: .7rem; }
 .nav-item { border-radius: 7px; }
 .nav-item--active { box-shadow: none; }
 .sidebar__account { border-radius: 9px; }
@@ -94,7 +94,10 @@
 /* Summary filters keep a steady size when hovered or selected. */
 .stats-row { align-items: center; gap: 16px; }
 .stats-row__actions { height: auto; }
-.stats-grid { gap: 10px; }
+/* Todas las tarjetas en una sola fila mientras quepan. */
+.stats-grid { gap: 10px; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+#ot-stats .stat-card { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; }
+.sidebar__nav > * { flex-shrink: 0; }
 .stat-card,
 .stat-card:hover {
   min-height: 64px;
@@ -113,7 +116,7 @@
 .stat-card:hover .stat-card__icon svg { width: 18px; height: 18px; }
 .stat-card__body,
 .stat-card:hover .stat-card__body { flex-direction: column; align-items: flex-start; gap: 5px; }
-.stat-card__label { font-size: .73rem; text-transform: none; letter-spacing: 0; color: var(--text-secondary); }
+.stat-card__label { font-size: .78rem; text-transform: none; letter-spacing: 0; color: var(--text-secondary); }
 .stat-card__value,
 .stat-card:hover .stat-card__value { font-family: var(--font-sans); font-size: 1.45rem; line-height: 1.1; letter-spacing: -.04em; }
 .stat-card--interactive:hover { background: var(--bg-card-hover); }
@@ -138,14 +141,14 @@
 /* Al pasar el cursor, el texto del botón se pone naranjo en toda la app
    (excepto botones sólidos de color y acciones destructivas/de decisión). */
 @media (hover: hover) and (pointer: fine) {
-  button:not(.btn--primary):not(.save-bar__save):not(.btn--success):not(.btn--danger):not(.btn--info):not(.btn--stage):not(.decision-btn):not(.cotizacion-add-btn):not(.context-menu__item--danger):not(.context-menu__item--success):hover:not(:disabled) {
+  button:not(.btn--primary):not(.save-bar__save):not(.btn--success):not(.btn--danger):not(.btn--info):not(.btn--stage):not(.decision-btn):not(.context-menu__item--danger):not(.context-menu__item--success):hover:not(:disabled) {
     color: var(--accent);
   }
 }
 .data-table-wrap { border: none; border-radius: 10px; background: var(--bg-card); }
 .data-table th {
   background: var(--bg-table-head); color: var(--text-secondary);
-  font-size: .71rem; text-transform: none; letter-spacing: .015em;
+  font-size: .76rem; text-transform: none; letter-spacing: .015em;
   padding-block: 13px;
 }
 .data-table td { padding-block: 14px; font-variant-numeric: tabular-nums; }
@@ -475,34 +478,6 @@
   outline-offset: 2px;
 }
 
-.btn.cotizacion-add-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  width: auto;
-  min-width: 180px;
-  height: 64px;
-  padding: 0 18px;
-  border: none;
-  border-radius: 8px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 500;
-  box-shadow: none;
-  transition: background-color .16s ease, border-color .16s ease;
-}
-.btn.cotizacion-add-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: var(--accent);
-  box-shadow: none;
-}
-.btn.cotizacion-add-btn [data-icon] { color: var(--accent); }
-.btn.cotizacion-add-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.cotizacion-add-btn [data-icon] { display: inline-flex; align-items: center; justify-content: center; }
-.cotizacion-add-btn svg { display: block; }
-
 /* Un único botón de cierre para ventanas, avisos y paneles. */
 button.app-close-btn {
   display: inline-flex;
@@ -565,7 +540,7 @@ button.app-close-btn:active { background: var(--bg-hover); transform: none; }
 }
 
 /* Barra de productos alineada en una sola fila. */
-#view-productos .view__toolbar--productos { grid-template-columns: minmax(180px, 1fr) minmax(360px, 520px) auto; gap: 16px; }
+#view-productos .view__toolbar--productos { grid-template-columns: minmax(250px, 1fr) minmax(280px, 380px) auto; gap: 16px; }
 #view-productos #productos-search-field { grid-column: 1; grid-row: 1; height: 38px; }
 #view-productos #productos-filtros { grid-column: 2; grid-row: 1; }
 #view-productos .view__toolbar--productos .view__actions { grid-column: 3; grid-row: 1; flex-wrap: nowrap; }
@@ -573,7 +548,7 @@ button.app-close-btn:active { background: var(--bg-hover); transform: none; }
 #view-productos .productos-filter-field { flex: 1; width: 0; gap: 0; }
 #view-productos .filtros-select-group { flex-wrap: nowrap; gap: 12px; }
 #view-productos .view__toolbar--productos .view__actions > .btn { height: 38px; }
-@media (max-width: 900px) {
+@media (max-width: 1120px) {
   #view-productos .view__toolbar--productos { display: flex; flex-direction: row; flex-wrap: wrap; }
   #view-productos #productos-search-field { flex: 1 1 220px; }
   #view-productos #productos-filtros { flex: 1 1 360px; width: auto; }
@@ -619,7 +594,6 @@ body .search-field__clear svg { display: block; width: 16px; height: 16px; }
 body .search-field__clear:hover { background: var(--bg-hover); color: var(--text-primary); }
 body .search-field__clear:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 body .search-input::-webkit-search-cancel-button { appearance: none; }
-.picker-panel__search .search-field { width: 100%; }
 
 /* Tipografía compartida de títulos en los modales de administración. */
 body .precio-dialog__title,
@@ -833,3 +807,88 @@ body .producto-historial__title {
 .quote-map-heading button:disabled { opacity: .55; cursor: default; }
 
 
+
+/* El borde separa los campos del cuadro, que tiene el mismo fondo. */
+.ot-route--refined :is(.form-input, .ot-input, .ot-select, .ot-textarea),
+.prompt-dialog .form-input,
+.editar-producto__input,
+.editar-producto__textarea,
+.editar-producto__select,
+.precio-dialog__panel--editar .custom-select {
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+}
+.editar-producto__preview-chip,
+.precio-dialog__panel--editar .editar-producto__preview-chip {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.editar-producto__preview-chip + .editar-producto__preview-chip::before { content: "·"; margin-right: 8px; color: var(--text-muted); }
+.soporte-modal__cat-badge { padding: 0; border: 0; border-radius: 0; background: none; font-size: 13px; }
+
+/* Cambio pendiente de una OT: texto, sin cápsula. */
+.ot-mod-alert-box,
+[data-theme="light"] .ot-mod-alert-box { padding: 0; border: 0; border-radius: 0; background: none; }
+.ot-mod-alert-box__icon,
+.ot-mod-alert-box__text,
+[data-theme="light"] .ot-mod-alert-box__icon,
+[data-theme="light"] .ot-mod-alert-box__text { color: var(--warning); }
+.action-cell .decision-btn--warning { --decision-accent: var(--warning); color: var(--warning); }
+
+.data-table .cell-fecha { white-space: nowrap; }
+.data-table .cell-muted, .ot-mod-alert-box__text { font-size: 12px; }
+@media (max-width: 1120px) {
+  .data-table th, .data-table td { padding-inline: 10px; }
+  /* Las filas ya ocupan varias líneas: los botones van uno bajo otro. */
+  .action-cell { flex-direction: column; align-items: flex-start !important; gap: 2px !important; }
+  .action-cell .decision-btn { min-width: 0; padding-inline: 7px; gap: 5px; }
+}
+
+/* Avisos: columna inferior derecha, uno sobre otro sin taparse. */
+.toast-container {
+  top: auto;
+  left: auto;
+  right: 18px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: none;
+  gap: 10px;
+  width: min(calc(100% - 36px), 380px);
+  transition: bottom .2s cubic-bezier(.22, 1, .36, 1);
+}
+.toast-container .toast + .toast { margin-top: 0; }
+.toast { border-radius: 12px; }
+/* Sobre las ventanas, bajo los menús contextuales. */
+.toast-container { z-index: 99999; }
+/* Los avisos anteriores esperan a que se cierre la ventana para no tapar sus botones. */
+body:has([aria-modal="true"]) .toast-container:not(.toast-container--ventana) { visibility: hidden; }
+/* Con una ventana o la barra de guardar abierta, deja libres sus botones. */
+body:has([aria-modal="true"]) .toast-container,
+body:has(.save-bar:not([hidden])) .toast-container { bottom: 96px; }
+
+/* Falló la carga: panel completo o línea sobre los datos guardados. */
+.empty-state__actions { margin-top: 18px; }
+.aviso-carga {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.aviso-carga__icono { display: inline-flex; color: var(--warning); }
+.aviso-carga__texto { flex: 1; min-width: 0; }
+.aviso-carga__texto strong { color: var(--text-primary); font-weight: 600; }
+.aviso-carga .btn { flex-shrink: 0; }
+
+/* La paginación del historial va dentro de su ventana, no flotando. */
+.cliente-historial__pager { display: flex; justify-content: center; }
+.cliente-historial__pager .pagination { position: static; margin: 0; padding: 10px; max-width: 100%; background: none; box-shadow: none; }

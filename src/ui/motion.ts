@@ -1,7 +1,7 @@
 import { animate, stagger, type AnimationOptions } from "motion";
 
 /** Si el usuario prefiere menos movimiento, se omiten las transformaciones. */
-function prefiereMenosMovimiento(): boolean {
+export function prefiereMenosMovimiento(): boolean {
   return (
     typeof window !== "undefined" &&
     (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false)
@@ -84,45 +84,98 @@ export function staggerIn(
   );
 }
 
-/** Entrada de un overlay (fade) + su panel (fade + scale). */
-export function animateModalIn(overlay: Element, panelSelector?: string): void {
-  animate(
-    overlay,
-    { opacity: [0, 1] },
-    { duration: 0.2, ease: EASE_OUT },
-  );
-  if (!panelSelector) return;
-  const panel = overlay.querySelector<HTMLElement>(panelSelector);
-  if (panel) {
-    animate(
-      panel,
-      { opacity: [0, 1], scale: prefiereMenosMovimiento() ? [1, 1] : [0.98, 1] },
-      { duration: 0.24, ease: EASE_OUT },
-    );
+/** Títulos de los distintos tipos de modal de la app. */
+const MODAL_TITLE_SELECTOR = [
+  ".ventana__title",
+  ".precio-dialog__title",
+  ".confirm-dialog__title",
+  ".operador-modal__title",
+  ".soporte-modal__title",
+  ".cliente-historial__title",
+  ".producto-historial__title",
+  ".cotizacion-modal__title",
+  ".pdf-modal__title",
+  ".update-screen__title",
+  "#folios-title",
+].join(", ");
+
+// Element.animate usa milisegundos. Motion usa segundos.
+const OPEN_MS = 420;
+const CLOSE_MS = 160;
+const EXPAND_EASE = "cubic-bezier(0.4, 0, 0.2, 1)";
+
+type PanelAxis = "vertical" | "horizontal";
+
+function panelClip(panel: HTMLElement, inset: number, axis: PanelAxis): string {
+  const edges = axis === "horizontal" ? `0 ${inset}px` : `${inset}px 0`;
+  return `inset(${edges} round ${getComputedStyle(panel).borderTopLeftRadius})`;
+}
+
+/** El título acompaña al borde del panel desde el centro hasta su posición final. */
+export function animatePanelIn(
+  panel: HTMLElement,
+  axis: PanelAxis = "vertical",
+  titleSelector = MODAL_TITLE_SELECTOR,
+): void {
+  if (prefiereMenosMovimiento() || typeof panel.animate !== "function") return;
+
+  const title = panel.querySelector<HTMLElement>(titleSelector);
+  const bounds = panel.getBoundingClientRect();
+  const heading = title?.getBoundingClientRect();
+  const horizontal = axis === "horizontal";
+  const size = horizontal ? "width" : "height";
+  const inset = Math.max(0, (bounds[size] - (heading?.[size] || 24) - 32) / 2);
+  const timing: KeyframeAnimationOptions = { duration: OPEN_MS, fill: "backwards" };
+  const start = { offset: 0.2, easing: EXPAND_EASE };
+  const initial = panelClip(panel, inset, axis);
+  panel.animate([
+    { clipPath: initial },
+    { clipPath: initial, ...start },
+    { clipPath: panelClip(panel, 0, axis) },
+  ], timing);
+
+  if (!title || !heading) return;
+  const edge = horizontal ? "left" : "top";
+  const offset = bounds[edge] - heading[edge] + (bounds[size] - heading[size]) / 2;
+  const centered = horizontal ? `translateX(${offset}px)` : `translateY(${offset}px)`;
+  title.animate([
+    { transform: centered },
+    { transform: centered, ...start },
+    { transform: "none" },
+  ], timing);
+
+  // Mantener el espacio de los controles sin mostrarlos detrás del título.
+  for (let node: HTMLElement = title; node !== panel && node.parentElement; node = node.parentElement) {
+    for (const sibling of node.parentElement.children) {
+      if (sibling !== node) {
+        sibling.animate([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, {}], timing);
+      }
+    }
   }
 }
 
-/** Salida de un overlay + panel antes de removerlo. Devuelve promesa listo en ~150ms. */
-export function animateModalOut(
+export function animateModalIn(overlay: Element, panelSelector?: string): void {
+  animate(overlay, { opacity: [0, 1] }, { duration: 0.16, ease: EASE_OUT });
+  const panel = panelSelector && overlay.querySelector<HTMLElement>(panelSelector);
+  if (panel) animatePanelIn(panel);
+}
+
+export async function animateModalOut(overlay: Element, panelSelector?: string): Promise<void> {
+  const panel = panelSelector && overlay.querySelector<HTMLElement>(panelSelector);
+  return animatePanelOut(overlay, panel || null);
+}
+
+export async function animatePanelOut(
   overlay: Element,
-  panelSelector?: string,
+  panel: HTMLElement | null,
+  axis: PanelAxis = "vertical",
 ): Promise<void> {
-  return new Promise((resolve) => {
-    if (panelSelector) {
-      const panel = overlay.querySelector<HTMLElement>(panelSelector);
-      if (panel) {
-        animate(
-          panel,
-          { opacity: 0, scale: prefiereMenosMovimiento() ? 1 : 0.98 },
-          { duration: 0.14, ease: EASE_OUT },
-        );
-      }
-    }
-    animate(
-      overlay,
-      { opacity: 0 },
-      { duration: 0.14, ease: EASE_OUT },
-    );
-    window.setTimeout(resolve, 150);
-  });
+  if (panel && !prefiereMenosMovimiento() && typeof panel.animate === "function") {
+    const clip = getComputedStyle(panel).clipPath;
+    panel.animate([
+      { clipPath: clip === "none" ? panelClip(panel, 0, axis) : clip },
+      { clipPath: panelClip(panel, (axis === "horizontal" ? panel.offsetWidth : panel.offsetHeight) / 2, axis) },
+    ], { duration: CLOSE_MS, easing: EXPAND_EASE, fill: "forwards" });
+  }
+  await animate(overlay, { opacity: 0 }, { duration: CLOSE_MS / 1000, ease: EASE_IN_OUT });
 }

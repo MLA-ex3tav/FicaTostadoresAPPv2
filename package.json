@@ -1,7 +1,7 @@
 {
   "name": "fica-tostadores-app-v2",
   "private": true,
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Aplicación de escritorio para administración de Fica Tostadores (Tauri)",
   "type": "module",
   "scripts": {
@@ -25,8 +25,7 @@
     "motion": "^13.2.0",
     "pdfjs-dist": "^6.3.289",
     "reicon": "^1.1.103",
-    "simple-icons": "^16.28.0",
-    "tauri": "^0.15.0"
+    "simple-icons": "^16.28.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",

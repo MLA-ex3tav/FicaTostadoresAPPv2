@@ -360,6 +360,8 @@ async function refreshCatalogoServidor(force = false): Promise<void> {
   return refreshCatalogoInFlight;
 }
 
+let knownPreciosVersion: string | null = null;
+
 async function refreshPreciosServidor(force = false): Promise<void> {
   if (isMockActive()) {
     return;
@@ -375,13 +377,20 @@ async function refreshPreciosServidor(force = false): Promise<void> {
 
   refreshPreciosInFlight = (async () => {
     try {
-      const result = await fetchPreciosCatalogo();
+      const result = await fetchPreciosCatalogo(
+        force ? null : knownPreciosVersion,
+      );
 
-      if (result.ok && result.data?.prices) {
-        preciosServidor = result.data.prices;
-        writeCachedServerPrices(preciosServidor);
+      if (result.ok && result.data) {
+        if (typeof result.data.version === "string" && result.data.version) {
+          knownPreciosVersion = result.data.version;
+        }
         lastPreciosRefreshAt = Date.now();
-        recomputarCatalogo();
+        if (result.data.changed !== false && result.data.prices) {
+          preciosServidor = result.data.prices;
+          writeCachedServerPrices(preciosServidor);
+          recomputarCatalogo();
+        }
       }
     } finally {
       refreshPreciosInFlight = null;
@@ -389,6 +398,14 @@ async function refreshPreciosServidor(force = false): Promise<void> {
   })();
 
   return refreshPreciosInFlight;
+}
+
+/** Refresca catálogo y precios una sola vez tras operaciones en lote. */
+export async function refreshCatalogoYPreciosServidor(force = true): Promise<void> {
+  await Promise.all([
+    refreshCatalogoServidor(force),
+    refreshPreciosServidor(force),
+  ]);
 }
 
 export function getCatalogo(): ProductoCatalogo[] {
@@ -795,6 +812,7 @@ export interface ProductoUpdateLocal extends ProductoUpdate {}
  */
 export async function crearProductoCatalogo(
   campos: ProductoUpdateLocal,
+  options?: { skipRefresh?: boolean },
 ): Promise<{ ok: boolean; id: string | null; error: string | null }> {
   if (getNetworkState() === "offline") {
     await enqueueOp("crear_producto", { campos });
@@ -809,8 +827,10 @@ export async function crearProductoCatalogo(
   }
 
   if (result.ok && result.data) {
-    void refreshCatalogoServidor(true);
-    void refreshPreciosServidor(true);
+    if (!options?.skipRefresh) {
+      void refreshCatalogoServidor(true);
+      void refreshPreciosServidor(true);
+    }
     return { ok: true, id: result.data.id, error: null };
   }
 
@@ -824,6 +844,7 @@ export async function crearProductoCatalogo(
 export async function actualizarProductoCatalogo(
   id: string,
   campos: ProductoUpdateLocal,
+  options?: { skipRefresh?: boolean },
 ): Promise<{ ok: boolean; error: string | null }> {
   const product = catalogo.find((entry) => entry.id === id);
   const before = snapshotProducto(product);
@@ -870,8 +891,10 @@ export async function actualizarProductoCatalogo(
     void recordProductChange(id, before, after, "edicion");
   }
 
-  void refreshCatalogoServidor(true);
-  void refreshPreciosServidor(true);
+  if (!options?.skipRefresh) {
+    void refreshCatalogoServidor(true);
+    void refreshPreciosServidor(true);
+  }
 
   return { ok: true, error: null };
 }
@@ -892,6 +915,11 @@ export function findProducto(productId: unknown, name: unknown): ProductoCatalog
 }
 
 let inFlightLoad: Promise<ProductoCatalogo[]> | null = null;
+
+/** ¿Ya respondió el servidor? Distingue «no hay productos» de «no se pudo cargar». */
+export function catalogoRecibido(): boolean {
+  return isMockActive() || lastCatalogoRefreshAt > 0;
+}
 
 /**
  * Carga el catálogo desde Firestore. Optimizado para no leer el servidor en

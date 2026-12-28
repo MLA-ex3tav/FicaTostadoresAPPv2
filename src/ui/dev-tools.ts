@@ -79,6 +79,9 @@ export function initDevTools(): void {
           <button type="button" data-test="update"><span>Probar actualización disponible</span><small>Modal de nueva versión con descarga simulada</small></button>
           <button type="button" data-test="toast"><span>Probar notificación interna</span><small>Toast dentro de la aplicación</small></button>
           <button type="button" data-test="native"><span>Probar notificación externa</span><small>Aviso nativo del sistema (Windows)</small></button>
+          <button type="button" data-test="correo"><span>Probar envío de correo</span><small>Animación del avión, sin enviar nada</small></button>
+          <button type="button" data-test="correos"><span>Probar envío de varios correos</span><small>Simula 3 clientes a la vez</small></button>
+          <button type="button" data-test="correo-falla"><span>Probar correo que falla</span><small>El avión se cae; al reintentar, sale bien</small></button>
         </div>
       </section>
 
@@ -368,6 +371,25 @@ export function initDevTools(): void {
     })();
   };
 
+  /** Mismo avión y avisos que un envío real, sin mandar nada. */
+  const probarCorreo = (cantidad = 1, falla = false): void => {
+    void Promise.all([import("./correo-vuelo"), import("./toast")]).then(async ([{ enviarConAvion }, { showToast }]) => {
+      const { ok } = await enviarConAvion(
+        cantidad > 1 ? `A ${cantidad} clientes` : "cliente@ejemplo.cl",
+        () => new Promise<{ ok: boolean }>((resolve) => window.setTimeout(() => resolve({ ok: !falla }), 1800)),
+        cantidad,
+      );
+      if (ok) return;
+      showToast({
+        title: "Correo no enviado",
+        message: "Cliente de ejemplo: error simulado.",
+        tone: "error",
+        durationMs: 0,
+        actions: [{ label: "Reintentar", primary: true, onClick: () => probarCorreo(cantidad) }],
+      });
+    });
+  };
+
   root.querySelectorAll<HTMLButtonElement>("[data-test]").forEach((button) => {
     button.addEventListener("click", () => {
       switch (button.dataset.test) {
@@ -382,6 +404,15 @@ export function initDevTools(): void {
           break;
         case "native":
           probarNotificacionNativa();
+          break;
+        case "correo":
+          probarCorreo();
+          break;
+        case "correos":
+          probarCorreo(3);
+          break;
+        case "correo-falla":
+          probarCorreo(1, true);
           break;
       }
     });

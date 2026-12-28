@@ -1,5 +1,5 @@
 import type { SolicitudRemota } from "../lib/web-api";
-import { toIsoDate } from "../lib/document-date";
+import { formatIsoDate, toIsoDate } from "../lib/document-date";
 import { actualizarCotizacionRemota } from "../services/solicitudes";
 import { showPromptDialog } from "./confirm-dialog";
 import { showToast } from "./toast";
@@ -22,14 +22,14 @@ export async function editarFechaCreacion(item: SolicitudRemota): Promise<void> 
     confirmText: "Guardar fecha",
     cancelText: "Cancelar",
     tone: "info",
-    icon: "history",
+    icon: "calendar",
     multiline: false,
     date: true,
   });
   if (valor === null) return;
 
-  const fecha = valor.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+  const fecha = toIsoDate(valor);
+  if (!fecha) {
     showToast({
       title: "Fecha inválida",
       message: "Selecciona una fecha válida.",
@@ -58,7 +58,7 @@ export async function editarFechaCreacion(item: SolicitudRemota): Promise<void> 
     title: result.queued ? "Fecha guardada sin conexión" : "Fecha actualizada",
     message: result.queued
       ? "Se enviará al reconectar."
-      : `${item.clientName ?? "La solicitud"} quedó con fecha ${fecha}.`,
+      : `${item.clientName ?? "La solicitud"} quedó con fecha ${formatIsoDate(fecha)}.`,
     tone: result.queued ? "info" : "success",
     icon: result.queued ? "information" : "check",
   });

@@ -152,8 +152,11 @@ let flushing = false;
  * detiene a los demás.
  */
 function groupKey(op: QueuedOp): string {
-  const payload = (op.payload ?? {}) as { id?: unknown };
-  const id = typeof payload.id === "string" ? payload.id : "";
+  // La creación (`registrar_ot`) lleva el id dentro de su propio `payload`: sin
+  // leerlo, una edición o un borrado podían adelantarse a la creación.
+  const payload = (op.payload ?? {}) as { id?: unknown; payload?: { id?: unknown } };
+  const valor = payload.id ?? payload.payload?.id;
+  const id = typeof valor === "string" ? valor : "";
   if (!id) return `op:${op.id}`;
   const producto = op.type.endsWith("_producto");
   return `${producto ? "producto" : "solicitud"}:${id}`;

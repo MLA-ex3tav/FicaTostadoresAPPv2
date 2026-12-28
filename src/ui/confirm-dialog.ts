@@ -1,7 +1,8 @@
 import "./prompt-dialog.css";
 import { renderIcon, type IconName } from "./icons";
-import { animate } from "motion";
+import { animateModalIn, animateModalOut } from "./motion";
 import { trapFocus } from "./focus-trap";
+import { formatIsoDate } from "../lib/document-date";
 
 export interface ConfirmOptions {
   title: string;
@@ -64,26 +65,13 @@ export function showConfirmDialog(options: ConfirmOptions): Promise<boolean> {
     const close = (result: boolean) => {
       if (resolved) return;
       resolved = true;
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keydown", handleKeyDown, true);
       releaseTrap?.();
-      const panel = overlay.querySelector<HTMLElement>(".confirm-dialog__panel");
-      if (panel) {
-        animate(
-          panel,
-          { opacity: 0, scale: 0.96 },
-          { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
-        );
-      }
-      animate(
-        overlay,
-        { opacity: 0 },
-        { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
-      );
-      setTimeout(() => {
+      void animateModalOut(overlay, ".confirm-dialog__panel").then(() => {
         overlay.remove();
         previousFocus?.focus();
         resolve(result);
-      }, 150);
+      });
     };
 
     overlay.querySelector("[data-confirm-ok]")?.addEventListener("click", () => close(true));
@@ -98,32 +86,22 @@ export function showConfirmDialog(options: ConfirmOptions): Promise<boolean> {
     });
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close(false);
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        close(true);
-      }
+      if (e.key !== "Escape" && e.key !== "Enter") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      // Enter confirma lo que está enfocado; Escape siempre cancela.
+      const enCancelar = document.activeElement?.hasAttribute("data-confirm-cancel") ?? false;
+      close(e.key === "Enter" && !enCancelar);
     };
-    document.addEventListener("keydown", handleKeyDown);
+    // En captura: responde solo este diálogo, no la ventana que quedó detrás.
+    document.addEventListener("keydown", handleKeyDown, true);
 
     document.body.appendChild(overlay);
-    const panel = overlay.querySelector<HTMLElement>(".confirm-dialog__panel");
-    animate(
-      overlay,
-      { opacity: [0, 1] },
-      { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
-    );
-    if (panel) {
-      animate(
-        panel,
-        { opacity: [0, 1], scale: [0.96, 1] },
-        { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
-      );
-    }
+    animateModalIn(overlay, ".confirm-dialog__panel");
     requestAnimationFrame(() => {
-      overlay.querySelector<HTMLButtonElement>("[data-confirm-ok]")?.focus();
+      // Si se puede perder algo, un Enter por reflejo no debe confirmarlo.
+      const inicial = tone === "danger" ? "[data-confirm-cancel]" : "[data-confirm-ok]";
+      overlay.querySelector<HTMLButtonElement>(inicial)?.focus();
     });
     releaseTrap = trapFocus(overlay);
   });
@@ -142,7 +120,7 @@ export interface PromptOptions {
   /** Si es false, usa un input de una línea compacto en vez del textarea. */
   multiline?: boolean;
   inputMode?: "text" | "numeric" | "decimal" | "tel" | "email";
-  /** Muestra un selector de fecha (AAAA-MM-DD) en vez de texto libre. */
+  /** Muestra un selector de fecha en vez de texto libre; devuelve DD-MM-AAAA. */
   date?: boolean;
 }
 
@@ -179,7 +157,7 @@ export function showPromptDialog(options: PromptOptions): Promise<string | null>
         <label class="prompt-dialog__field">
           <span>${esc(options.fieldLabel ?? "Detalle")}</span>
           ${esFecha
-            ? `<input class="form-input prompt-dialog__input fica-date-input" type="text" data-datepicker readonly data-prompt-input placeholder="AAAA-MM-DD" value="${esc(defaultValue)}" />`
+            ? `<input class="form-input prompt-dialog__input fica-date-input" type="text" data-datepicker readonly data-prompt-input placeholder="DD-MM-AAAA" value="${esc(formatIsoDate(defaultValue))}" />`
             : multiline
               ? `<textarea class="form-input form-textarea" data-prompt-input placeholder="${esc(placeholder)}" rows="4">${esc(defaultValue)}</textarea>`
               : `<input class="form-input prompt-dialog__input${inputMode === "numeric" || inputMode === "decimal" ? " prompt-dialog__input--numeric" : ""}" type="text" inputmode="${inputMode}" data-prompt-input placeholder="${esc(placeholder)}" value="${esc(defaultValue)}" />`}
@@ -197,25 +175,12 @@ export function showPromptDialog(options: PromptOptions): Promise<string | null>
     const close = (result: string | null) => {
       if (resolved) return;
       resolved = true;
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keydown", handleKeyDown, true);
       releaseTrap?.();
-      const panel = overlay.querySelector<HTMLElement>(".confirm-dialog__panel");
-      if (panel) {
-        animate(
-          panel,
-          { opacity: 0, scale: 0.96 },
-          { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
-        );
-      }
-      animate(
-        overlay,
-        { opacity: 0 },
-        { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
-      );
-      setTimeout(() => {
+      void animateModalOut(overlay, ".confirm-dialog__panel").then(() => {
         overlay.remove();
         resolve(result);
-      }, 150);
+      });
     };
 
     overlay.querySelector("[data-confirm-ok]")?.addEventListener("click", () => {
@@ -236,33 +201,26 @@ export function showPromptDialog(options: PromptOptions): Promise<string | null>
     });
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // El calendario abierto maneja sus propias teclas.
+      if (document.querySelector(".fica-datepicker")) return;
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopImmediatePropagation();
         close(null);
       } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey || (!multiline && !esFecha))) {
         if (multiline && document.activeElement === input && e.shiftKey) {
           return;
         }
         e.preventDefault();
+        e.stopImmediatePropagation();
         close(input ? input.value : "");
       }
     };
-    document.addEventListener("keydown", handleKeyDown);
+    // En captura: responde solo este diálogo, no la ventana que quedó detrás.
+    document.addEventListener("keydown", handleKeyDown, true);
 
     document.body.appendChild(overlay);
-    const panel = overlay.querySelector<HTMLElement>(".confirm-dialog__panel");
-    animate(
-      overlay,
-      { opacity: [0, 1] },
-      { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
-    );
-    if (panel) {
-      animate(
-        panel,
-        { opacity: [0, 1], scale: [0.96, 1] },
-        { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
-      );
-    }
+    animateModalIn(overlay, ".confirm-dialog__panel");
     setTimeout(() => {
       input?.focus();
       input?.select();

@@ -76,17 +76,6 @@
 .folios-card__tag--ot { background: color-mix(in srgb, var(--text-muted) 16%, transparent); color: var(--text-secondary); }
 .folios-card__label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .folios-card__value { font-size: 22px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--text-primary); }
-.folios-dialog { position: fixed; inset: 0; margin: auto; max-height: calc(100dvh - 40px); overflow-y: auto; width: min(560px, calc(100vw - 40px)); box-sizing: border-box; padding: 28px; border: none; border-radius: 14px; background: var(--bg-card); color: var(--text-primary); box-shadow: 0 14px 44px rgba(0, 0, 0, .28); }
-.folios-dialog::backdrop { background: #0008; backdrop-filter: blur(4px); }
-.folios-dialog__header { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
-.folios-dialog__eyebrow { font-size: 11px; color: var(--accent); }
-.folios-dialog h2 { margin: 8px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
-.folios-dialog p { color: var(--text-secondary); font-size: 13px; line-height: 1.6; margin: 20px 0; }
-.folios-dialog .ajustes__fields-grid { margin: 24px 0; }
-.folios-dialog input { font-variant-numeric: tabular-nums; }
-.folios-dialog .ajustes__item-actions { display: flex; justify-content: flex-end; }
-.folios-dialog .form-input:focus { outline: none; box-shadow: none; border-color: var(--accent); }
-.folios-dialog .folios-dialog__note { padding-top: 18px; border-top: 1px solid var(--border-subtle); margin-bottom: 0; font-size: 12px; color: var(--text-muted); }
 
 .ajustes__checkbox {
   display: flex;
@@ -110,3 +99,6 @@
   font-size: 11px;
   color: var(--text-muted);
 }
+
+.perfil-colores { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 0 0 4px; border: 0; }
+.perfil-colores legend { margin-bottom: 11px; }

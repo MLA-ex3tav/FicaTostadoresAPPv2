@@ -153,4 +153,28 @@ describe("Offline durable queue", () => {
     expect(result.rejected).toBe(1);
     expect(await pendingCount()).toBe(0);
   });
+
+  it("si falla la creación, los cambios de esa cotización esperan", async () => {
+    const enviados: string[] = [];
+    let servidorCaido = true;
+    registerExecutor("registrar_ot", async () => {
+      enviados.push("crear");
+      return servidorCaido ? { ok: false, retry: true, error: "HTTP 500" } : { ok: true };
+    });
+    registerExecutor("delete_solicitud", async () => {
+      enviados.push("borrar");
+      return { ok: true };
+    });
+
+    await enqueueOp("registrar_ot", { payload: { id: "COT-A1B2C3D4E5" } });
+    await tick();
+    await enqueueOp("delete_solicitud", { id: "COT-A1B2C3D4E5" });
+
+    await flushQueue();
+    expect(enviados).toEqual(["crear"]);
+
+    servidorCaido = false;
+    await flushQueue();
+    expect(enviados).toEqual(["crear", "crear", "borrar"]);
+  });
 });

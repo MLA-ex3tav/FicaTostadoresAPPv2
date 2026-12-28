@@ -1,0 +1,64 @@
+/* Ventana estándar (ventana.ts): título, cuerpo y pie. */
+.ventana {
+  position: fixed; inset: 0; z-index: 20000;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px; background: rgba(0, 0, 0, .6);
+}
+.ventana__panel {
+  display: flex; flex-direction: column;
+  width: 100%; max-height: calc(100dvh - 40px);
+  border-radius: 12px; background: var(--bg-card); box-shadow: var(--shadow);
+}
+.ventana__panel--chica { max-width: 440px; }
+.ventana__panel--media { max-width: 600px; height: min(640px, calc(100dvh - 40px)); overflow: hidden; }
+.ventana__panel--grande { max-width: 1040px; height: min(660px, calc(100dvh - 40px)); overflow: hidden; }
+
+.ventana__cabecera { display: flex; align-items: flex-start; gap: 16px; padding: 20px 20px 0 24px; }
+.ventana__textos { flex: 1; min-width: 0; }
+.ventana__title { margin: 0; font-family: var(--font-sans); font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -.02em; color: var(--text-primary); overflow-wrap: anywhere; }
+.ventana__detalle { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.ventana__acciones { display: flex; align-items: center; gap: 4px; }
+
+.ventana__cuerpo { display: flex; flex-direction: column; gap: 18px; padding: 22px 24px 4px; }
+.ventana__pie { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 20px 24px; }
+.ventana__pie-nota { flex: 1; min-width: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.ventana .btn { min-height: 36px; border-radius: 8px; font-size: 13px; font-weight: 500; box-shadow: none; }
+.ventana__pie .btn--secondary { border-color: transparent; background: transparent; color: var(--text-secondary); }
+.ventana__pie .btn--secondary:hover { background: var(--bg-hover); }
+
+.ventana__campo { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.ventana__etiqueta { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+.ventana__etiqueta small { font-size: inherit; font-weight: 400; color: var(--text-muted); }
+.ventana__campo input,
+.ventana__campo textarea,
+.ventana__campo .custom-select__trigger {
+  box-sizing: border-box; width: 100%; min-height: 42px; padding: 10px 12px;
+  border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--input-bg); color: var(--text-primary);
+  font: 400 14px/1.45 var(--font-sans);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.ventana__campo textarea { min-height: 76px; resize: none; }
+.ventana__campo :is(input, textarea)::placeholder { color: var(--text-muted); }
+.ventana__campo :is(input, textarea, .custom-select__trigger):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-muted); }
+.ventana__campo [aria-invalid="true"] { border-color: var(--danger); }
+.ventana__campo .custom-select { width: 100%; min-width: 0; }
+.ventana__campo .custom-select.has-value .custom-select__trigger,
+.ventana__campo .custom-select.has-value .custom-select__trigger:is(:hover, :active) { background: var(--input-bg); color: var(--text-primary); }
+.ventana__campo .custom-select.has-value .custom-select__trigger:not(:focus) { border-color: var(--border-strong); }
+.ventana__campo .custom-select.has-value .custom-select__chevron { color: var(--text-muted); }
+.ventana__error, .ventana__pista { margin: 0; font-size: 12px; line-height: 1.45; }
+.ventana__error { color: var(--danger); }
+.ventana__pista { color: var(--text-muted); overflow-wrap: anywhere; }
+
+.ventana__icono {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+.ventana__icono svg { display: block; }
+.ventana__icono:hover { background: var(--bg-hover); }
+.ventana .ventana__icono--peligro:hover:not(:disabled) { color: var(--danger); }
+.ventana__icono:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ventana__separador { width: 1px; height: 18px; margin: 0 6px; background: var(--border-subtle); }

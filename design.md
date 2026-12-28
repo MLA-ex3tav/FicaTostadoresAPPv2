@@ -139,12 +139,43 @@ toast), nunca para decorar tarjetas estáticas.
   mayúsculas con `0.06em`. Sin glow: el color del tono se aplica plano.
 
 ### Toast (`toast`)
+- El título lleva el color de lo que pasó: rojo error, verde éxito, ámbar aviso;
+  lo informativo va neutro.
 - Bloque con `border-radius: var(--radius)`, icono en cuadrado redondeado
   con tinte del estado, cierre redondo. Columna inferior derecha.
 
 ### Modales (`confirm-dialog`, `update-modal`)
 - Panel `var(--radius)` (12px), overlay oscurecido; actualización con barra
   de progreso fina (track teñido del acento, bar sólida del acento).
+
+### Pantallas vacías (`estado-vacio.ts`)
+- Dicen por qué no hay nada y dejan el botón a mano: crear (naranja), limpiar la
+  búsqueda o ir a la sección (secundario). `htmlVacio` pulsa un botón que ya
+  existe en la pantalla, no repite su lógica.
+- «No se pudo cargar» nunca se muestra como «no hay»: lleva «Reintentar».
+
+### Ventanas (`ventana.ts`)
+- Las anteriores a `abrirVentana` (producto, precios, cotización, historiales,
+  soporte, confirmaciones) se igualan en `ventana-comun.css`: título de 18 px sin
+  ícono, sin líneas divisorias, campos de 42 px, botones a la derecha del pie.
+- Base para ventanas nuevas: `abrirVentana` pone título, X, foco y cierre;
+  Escape cierra solo la de encima. Tres tamaños: `chica` (formularios),
+  `media` (elegir de una lista) y `grande` (detalle).
+- Los errores van bajo su campo con `marcarError`, no en un aviso flotante.
+- Catálogos y categorías usa una sola ventana de detalle: categorías a la
+  izquierda y productos de lo elegido a la derecha. La lista muestra cada
+  catálogo con sus categorías debajo.
+- Quitar un producto no pide confirmación: se ofrece «Deshacer».
+- La categoría de un producto es opcional: si no tiene, no se escribe nada en su
+  ficha. «Sin categoría» solo se usa para filtrar o elegir.
+
+### Envío de correos (`correo-vuelo.ts`)
+- Todo correo sale con `enviarConAvion`: el avión espera mientras se envía y
+  despega solo cuando se confirma; si falla, se cae. Reemplaza al aviso «Correo enviado».
+- Al caer no lleva texto: el aviso dice que no salió, por qué y ofrece «Reintentar».
+- El mensaje va con formato (`lib/correo-html.ts`: logo, texto, resumen, datos de
+  la empresa) y con su versión en texto simple. La web tiene una copia de la
+  plantilla para el móvil: se cambian juntas. Sin precios: están en el PDF.
 
 ### Banner de conectividad (`fica-banner`)
 - Barra delgada full-width en el borde superior (offline rojo, pendiente
@@ -157,19 +188,39 @@ changelog con scroll propio y acciones "Más tarde" / "Descargar e instalar".
 Durante la descarga se ocultan las acciones y se muestra una barra de progreso.
 - Código: `src/ui/update-modal.ts`, integrado en `src/services/updater.ts`.
 
+### Menús contextuales (`ui/context-menu.ts`)
+Radio 10px (opciones 6px). Encabezado con el cliente y el folio, y la fila de
+origen marcada. Mismo orden en toda la app, armado con `agruparMenu`: ver y
+editar → cambios de estado → contactar, documentos, número y fecha → eliminar.
+Editar usa `pencil` y eliminar `trash`. Se manejan con flechas, Inicio/Fin,
+Enter, Esc y la inicial de la opción; mientras están abiertos el teclado no
+llega a la ventana de atrás.
+
 ### Diálogos (`confirm-dialog`)
 Overlay `z-index: 99999`, panel centrado con icono tonal (danger/warning/info),
 título, mensaje y acciones. Cierre con Esc, Enter o clic en el backdrop.
 
 ### Toasts (`toast`)
 Columna inferior derecha, tonos por estado, con acciones opcionales y cierre
-manual. Autocierre por defecto 10 s (0 = persistente).
+manual. Autocierre por defecto 10 s (0 = persistente). Se apilan sin taparse; los
+que ya estaban se ocultan mientras hay una ventana abierta.
+- **Rechazar** es inmediato y ofrece «Deshacer» (`ui/deshacer.ts`).
+- **Correo no enviado**: queda fijo con «Reintentar» (`ui/correo-aprobacion.ts`).
+
+### Error de carga (`ui/error-carga.ts`)
+Sin datos: panel con el motivo y «Reintentar», y los contadores muestran `—`,
+nunca `0`. Con datos guardados: una línea sobre ellos con la hora de los datos.
+Los mensajes técnicos se traducen en `lib/error-texto.ts`.
 
 ## 6. Movimiento
 
-- Entrada de modales: fade del overlay + `scale 0.98→1` del panel (~240 ms,
-  `cubic-bezier(0.16, 1, 0.3, 1)`).
-- Salida de modales: fade rápido (~150 ms) antes de remover el nodo.
+- Entrada de modales: fade del overlay + el panel se expande desde el centro
+  hacia arriba y hacia abajo con un recorte vertical (`clip-path`), conservando
+  su ancho (420 ms). El título aparece primero en el centro y se desplaza
+  hasta la cabecera mientras se revela el contenido.
+- El editor de OT se abre y se cierra en horizontal desde el centro, con la altura fija.
+- Salida de modales: el panel se contrae hacia el centro y el overlay se
+  desvanece antes de remover el nodo (~160 ms).
 - Banners: `transform translateY(-100%) → 0` con `0.25s ease`.
 - Cambio de tema: transición global `280ms cubic-bezier(0.22, 1, 0.36, 1)`
   mientras dura el toggle (`html.theme-transition`).

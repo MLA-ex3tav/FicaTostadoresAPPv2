@@ -136,4 +136,39 @@ describe("delta sync de solicitudes", () => {
       clearPendingSolicitudes();
     }
   });
+
+  it("una cotización creada sin conexión no queda duplicada al llegar con su folio", async () => {
+    const base = { clientName: "Café", estado: "pendiente", createdAt: "2026-12-01T10:00:00.000Z" };
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          ok: true,
+          changed: true,
+          mode: "full",
+          version: 5,
+          cotizaciones: {
+            solicitudes: [
+              { id: "CO 03250", folio: "CO 03250", clienteAppId: "COT-A1B2C3D4E5", ...base },
+            ],
+          },
+          soporte: { solicitudes: [] },
+        }),
+      ),
+    );
+    const { refreshSolicitudes, subscribeSolicitudes, upsertLocalSolicitud } = await import(
+      "../src/services/solicitudes"
+    );
+
+    upsertLocalSolicitud({ id: "COT-A1B2C3D4E5", pendienteSync: true, ...base });
+    upsertLocalSolicitud({ id: "COT-SINENVIAR", pendienteSync: true, ...base, clientName: "Otra" });
+    await refreshSolicitudes({ silent: true });
+
+    let ids: string[] = [];
+    subscribeSolicitudes((state) => {
+      ids = state.cotizaciones.map((item) => item.id);
+    })();
+    expect(ids.sort()).toEqual(["CO 03250", "COT-SINENVIAR"]);
+  });
 });

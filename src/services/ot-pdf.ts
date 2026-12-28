@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import type { SolicitudRemota } from "../lib/web-api";
-import { findProducto, getPrecioLocal, getPrecioUsdLocal, getPrecioUsdVariacion, getPrecioVariacion, getNombreVariacion, getCatalogo, loadCatalogo } from "./catalog";
+import { findProducto, getPrecioUsdVariacion, getPrecioVariacion, getNombreVariacion, getCatalogo, loadCatalogo } from "./catalog";
 import { showToast } from "../ui/toast";
 import { openPdfViewer } from "../ui/pdf-viewer";
 import { getCompanyData } from "../lib/company";
@@ -37,6 +37,7 @@ function text(value: unknown, fallback = ""): string {
 }
 
 import { parseNumber } from "../lib/number";
+import { precioGuardado } from "../lib/precio-linea";
 
 /** Número visible de la OT; las OT antiguas conservan su folio de cotización. */
 function numeroOtVisible(item: SolicitudRemota): string {
@@ -139,6 +140,7 @@ function cellText(
 function otLineItem(
   record: unknown,
   moneda: Moneda,
+  monedaDocumento: unknown,
 ): {
   code: string;
   name: string;
@@ -151,17 +153,10 @@ function otLineItem(
   const quantity = Math.max(1, numberFrom(rec.quantity, rec.cantidad, 1));
   const variacionId = typeof rec.variacionId === "string" ? rec.variacionId : undefined;
   const unitPrice =
-    moneda === "USD"
-      ? product
-        ? variacionId
-          ? getPrecioUsdVariacion(product, variacionId)
-          : getPrecioUsdLocal(product)
-        : numberFrom(rec.unitPriceUsd, rec.priceUsd, 0)
-      : product
-        ? variacionId
-          ? getPrecioVariacion(product, variacionId)
-          : getPrecioLocal(product)
-        : numberFrom(rec.price, rec.precio, rec.unitPrice, 0);
+    precioGuardado(rec, monedaDocumento, moneda) ??
+    (moneda === "USD"
+      ? getPrecioUsdVariacion(product, variacionId)
+      : getPrecioVariacion(product, variacionId));
 
   const nombreBase = text(rec.name ?? product?.name).toUpperCase();
   const nombreVariacion = variacionId && product
@@ -192,6 +187,13 @@ export interface OtPdf {
   item: SolicitudRemota;
 }
 
+/** Fechas con el mismo formato que la emisión (DD/MM/AAAA); un texto libre queda tal cual. */
+function fechaPdf(value: unknown, fallback = ""): string {
+  const texto = text(value, fallback).trim();
+  const esFecha = /^(\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4}$)/.test(texto);
+  return ((esFecha && formatIsoDate(texto, "/")) || texto).toUpperCase();
+}
+
 export async function generarOtPdf(
   item: SolicitudRemota,
   moneda: Moneda = "CLP",
@@ -210,7 +212,7 @@ export async function generarOtPdf(
 
   const products =
     Array.isArray(item.products) && item.products.length > 0
-      ? item.products.map((product) => otLineItem(product, moneda))
+      ? item.products.map((product) => otLineItem(product, moneda, item.moneda))
       : [
           {
             code: "FT-GEN",
@@ -258,7 +260,7 @@ export async function generarOtPdf(
 
   const numeroOt = numeroOtVisible(item) || text(item.id).toUpperCase();
   const fechaEmision = formatIsoDate(documentFecha(item), "/");
-  const fechaEntrega = text(item.fechaEntrega, "POR DEFINIR").toUpperCase();
+  const fechaEntrega = fechaPdf(item.fechaEntrega, "POR DEFINIR");
 
   const banner = await imageDataUrl("/assets/Banner.png");
   if (banner) {
@@ -445,7 +447,7 @@ export async function generarOtPdf(
   box(doc, 35.8, gy, 526.7, 11.8, GRAY_MED);
   cellText(doc, 35.8, gy, 526.7, 11.8, "GESTIÓN DE ENTREGA / DESPACHO", { align: "center" });
 
-  const fechaDespacho = text(item.fechaDespacho || (item.fechaEntrega !== "POR DEFINIR" ? item.fechaEntrega : "")).toUpperCase();
+  const fechaDespacho = fechaPdf(item.fechaDespacho || (item.fechaEntrega !== "POR DEFINIR" ? item.fechaEntrega : ""));
   const direccionDespachoCompleta = buildFullAddress(
     (item.direccionDespacho || item.clientAddress) as string | undefined,
     (item.ubicacion || item.clientComuna) as string | undefined,
@@ -526,7 +528,7 @@ export async function generarOtPdf(
   const numRows = Math.max(2, rawPagos.length);
   for (let i = 0; i < numRows; i++) {
     const p = rawPagos[i];
-    const fechaPago = p ? text(p.fecha).toUpperCase() : "";
+    const fechaPago = p ? fechaPdf(p.fecha) : "";
     const montoPago = p && p.monto !== undefined && p.monto !== null && !isNaN(Number(p.monto)) && Number(p.monto) > 0 ? fmt(Number(p.monto)) : "";
     const formaPago = p ? text(p.formaPago).toUpperCase() : "";
     const bancoPago = p
@@ -771,7 +773,7 @@ function otFingerprint(item: SolicitudRemota, moneda: Moneda): string {
       const record = product && typeof product === "object"
         ? (product as Record<string, unknown>)
         : {};
-      const line = otLineItem(product, moneda);
+      const line = otLineItem(product, moneda, item.moneda);
       return [
         record.productId ?? record.id ?? "",
         line.code,
@@ -787,7 +789,7 @@ function otFingerprint(item: SolicitudRemota, moneda: Moneda): string {
     })
     .join("#");
   return JSON.stringify({
-    v: "layout_v14",
+    v: "layout_v15",
     id: String(item.id),
     folio: item.folio,
     folioOt: item.folioOt,

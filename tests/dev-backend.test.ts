@@ -214,6 +214,24 @@ describe("perfiles del backend DEV", () => {
     expect(patchOtBody.folioOt).toBe("OT 1290");
   });
 
+  it("una OT creada directamente no gasta número de cotización", async () => {
+    const { handleDevRequest } = await import("../src/lib/dev-backend");
+    const siguiente = async () =>
+      (await (await handleDevRequest("/api/electron/folios")).json()).cotizacion.next;
+    const antes = await siguiente();
+
+    const ot = await (
+      await handleDevRequest("/api/electron/solicitudes", {
+        method: "POST",
+        body: JSON.stringify({ id: "COT-OT", clientName: "Ana", estado: "aprobada_ot", enOT: true, sinCotizacion: true }),
+      })
+    ).json();
+
+    expect(ot.folioOt).toMatch(/^OT /);
+    expect(ot.folio).toBe(ot.folioOt);
+    expect(await siguiente()).toBe(antes);
+  });
+
   it("cubre los endpoints que usa la app en DEV (paridad con la API)", async () => {
     const { handleDevRequest } = await import("../src/lib/dev-backend");
 

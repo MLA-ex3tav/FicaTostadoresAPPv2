@@ -1,6 +1,7 @@
 import type { SolicitudRemota } from "../lib/web-api";
 import { abrirExterno, enviarWhatsAppMensaje } from "../lib/contact";
 import { enviarCorreo } from "../lib/email";
+import { enviarConAvion } from "./correo-vuelo";
 import { isValidEmail } from "../lib/email-format";
 import { showToast } from "./toast";
 import { siGmail, siWhatsapp } from "simple-icons";
@@ -50,13 +51,7 @@ export async function openSupportContact(item: SolicitudRemota, channel: "gmail"
   const subject = `Soporte técnico FICA · ${equipment}`;
 
   try {
-    await enviarCorreo({ to: email, subject, body });
-    showToast({
-      title: "Correo enviado",
-      message: `El mensaje se envió a ${email}.`,
-      tone: "success",
-      icon: "check",
-    });
+    await enviarConAvion(email, () => enviarCorreo({ to: email, subject, body }));
     return;
   } catch {
     // Sin SMTP configurado: se abre Gmail para completar el envío.

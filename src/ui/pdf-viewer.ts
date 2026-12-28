@@ -1,3 +1,4 @@
+import { animateModalIn, animateModalOut } from "./motion";
 import { descargarPdf, liberarPdf, type CotizacionPdf } from "../services/cotizacion-pdf";
 import { renderIcon } from "./icons";
 import { showToast } from "./toast";
@@ -240,10 +241,14 @@ function createPdfViewer(pdf: CotizacionPdf, options?: PdfViewerOptions, host?: 
     void loadingTask?.destroy();
     clearPrint();
     document.removeEventListener("keydown", onKey, true);
-    overlay.remove();
-    if (!host) document.body.classList.remove("modal-open");
-    if (closeActive === close) closeActive = null;
-    if (!host && previousFocus?.isConnected) previousFocus.focus();
+    const finalize = () => {
+      overlay.remove();
+      if (!host) document.body.classList.remove("modal-open");
+      if (closeActive === close) closeActive = null;
+      if (!host && previousFocus?.isConnected) previousFocus.focus();
+    };
+    if (host) finalize();
+    else void animateModalOut(overlay, ".pdf-modal__panel").then(finalize);
   };
   const navigate = (number: number) => {
     if (!documentPdf) return;
@@ -376,6 +381,7 @@ function createPdfViewer(pdf: CotizacionPdf, options?: PdfViewerOptions, host?: 
   });
   (host ?? document.body).appendChild(overlay);
   if (!host) {
+    animateModalIn(overlay, ".pdf-modal__panel");
     document.body.classList.add("modal-open");
     document.addEventListener("keydown", onKey, true);
     closeActive = close;

@@ -1,4 +1,4 @@
-import { animate } from "motion";
+import { animateModalIn, animateModalOut } from "./motion";
 import { getPrecioLocal, setPrecioLocal, type ProductoCatalogo } from "../services/catalog";
 import { getProductHistory, type CambioHistorico, type ProductHistoryEntry } from "../services/product-history";
 import { showConfirmDialog } from "./confirm-dialog";
@@ -124,21 +124,8 @@ export function abrirHistorialProducto(product: ProductoCatalogo): void {
   panel.className = "producto-historial__panel";
 
   const close = (): void => {
-    animate(
-      overlay,
-      { opacity: 0 },
-      { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
-    );
-    const panelEl = overlay.querySelector<HTMLElement>(".producto-historial__panel");
-    if (panelEl) {
-      animate(
-        panelEl,
-        { opacity: 0, scale: 0.98 },
-        { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
-      );
-    }
-    window.setTimeout(() => overlay.remove(), 150);
     document.removeEventListener("keydown", handleKey);
+    void animateModalOut(overlay, ".producto-historial__panel").then(() => overlay.remove());
   };
   const handleKey = (event: KeyboardEvent): void => {
     if (event.key === "Escape") {
@@ -207,16 +194,7 @@ export function abrirHistorialProducto(product: ProductoCatalogo): void {
   document.addEventListener("keydown", handleKey);
 
   document.body.appendChild(overlay);
-  animate(
-    overlay,
-    { opacity: [0, 1] },
-    { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
-  );
-  animate(
-    panel,
-    { opacity: [0, 1], scale: [0.98, 1] },
-    { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
-  );
+  animateModalIn(overlay, ".producto-historial__panel");
   void renderList();
 }
 

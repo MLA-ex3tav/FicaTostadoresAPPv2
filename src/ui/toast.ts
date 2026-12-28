@@ -60,6 +60,8 @@ function ensureContainer(): HTMLElement {
     document.body.appendChild(container);
   }
 
+  // Solo los avisos nacidos dentro de una ventana se muestran sobre ella.
+  container.classList.toggle("toast-container--ventana", Boolean(document.querySelector('[aria-modal="true"]')));
   return container;
 }
 
@@ -167,7 +169,7 @@ export function showToast(options: ToastOptions): () => void {
     }
     animate(
       toast,
-      { opacity: 0, y: -12, scale: 0.96 },
+      { opacity: 0, y: 12, scale: 0.96 },
       {
         duration: 0.2,
         ease: [0.4, 0, 1, 1],
@@ -232,7 +234,7 @@ export function showToast(options: ToastOptions): () => void {
   if (!prefiereMenosMovimiento()) {
     animate(
       toast,
-      { opacity: [0, 1], y: [-18, 0], scale: [0.95, 1] },
+      { opacity: [0, 1], y: [18, 0], scale: [0.95, 1] },
       { type: "spring", stiffness: 420, damping: 30, mass: 0.85 },
     );
   }

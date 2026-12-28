@@ -48,12 +48,12 @@ export function initGlobalContextMenu(): void {
       { separator: true },
       {
         label: "Ir a Cotizaciones",
-        icon: "clipboardList",
+        icon: "fileText",
         onClick: () => navigateTo("cotizaciones"),
       },
       {
-        label: "Ir a Órdenes de Trabajo",
-        icon: "play",
+        label: "Ir a Órdenes de trabajo",
+        icon: "clipboardList",
         onClick: () => navigateTo("ot"),
       },
       { separator: true },

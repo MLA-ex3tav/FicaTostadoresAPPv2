@@ -1,8 +1,10 @@
+import { htmlVacio } from "./estado-vacio";
 import { renderLoadingState } from "./loading-state";
 import { createTabSlider } from "./tab-slider";
 import "./precio-editor.css";
 import {
   actualizarProductoCatalogo,
+  catalogoRecibido,
   crearProductoCatalogo,
   eliminarProductoCatalogo,
   getCatalogo,
@@ -28,6 +30,7 @@ import {
   exportarExcel,
   exportarJson,
   exportarPdf,
+  exportarPng,
   importarExcel,
   importarJson,
 } from "./productos-io";
@@ -40,6 +43,9 @@ import { showConfirmDialog } from "./confirm-dialog";
 import { trapFocus } from "./focus-trap";
 import { PRODUCT_COLORS } from "../lib/product-colors";
 import { loadCatalogConfig } from "../services/catalog-config";
+import type { CatalogConfigData } from "../lib/web-api";
+import { catalogoDeProducto, categoriaDeProducto } from "../lib/catalogo-config";
+import { nombreProducto, pedirUbicacion } from "./catalogo-dialogos";
 import { prepararImagenLocal, subirImagenPreparada } from "./image-editor";
 import { abrirHistorialProducto } from "./productos-history";
 import { editarPreciosVariaciones } from "./productos-precios";
@@ -50,7 +56,6 @@ import {
   formatPrecio,
   formatPrecioUsd,
   formatUsdInput,
-  formatVisualLabel,
   matchesQuery,
   parseUsdInput,
   productCatalog,
@@ -139,6 +144,8 @@ let syncing = false;
 let searchQuery = "";
 let catalogoFiltro = "";
 let categoriaFiltro = "";
+/** Vuelve a la lista completa; lo define la vista al dibujar los filtros. */
+let limpiarFiltros: () => void = () => undefined;
 let sortKey: "serie" | "nombre" | "catalogo" | "categoria" | "precio" | null = null;
 let sortDir: "asc" | "desc" = "asc";
 
@@ -150,8 +157,6 @@ let categoriasCache: { id: string; label: string; catalogId: string }[] = [];
 function productRow(p: ProductoCatalogo): string {
   const nombre = escapeHtml(capitalizeFirst(p.name ?? p.modelo ?? "Sin nombre"));
   const serie = escapeHtml(p.serie ?? "");
-  const catalogo = escapeHtml(formatVisualLabel(catalogoLabel(p)));
-  const categoria = escapeHtml(formatVisualLabel(productCategory(p)));
   const precio = getPrecioLocal(p);
   const precioUsd = getPrecioUsdLocal(p);
   const variaciones = getVariaciones(p);
@@ -167,25 +172,21 @@ function productRow(p: ProductoCatalogo): string {
             return `
               <span class="producto-precios__item" data-variacion-id="${escapeHtml(variacion.id)}" data-variacion-name="${escapeHtml(variacion.name)}" data-variacion-idx="${idx}">
                 <span class="producto-precios__label">${escapeHtml(variacion.name)}</span>
-                <span class="producto-precios__prices${vPriceUsd > 0 ? "" : " producto-precios__prices--usd-missing"}">
-                  <span class="producto-precios__value producto-precios__value--usd">${vPriceUsd > 0 ? formatPrecioUsd(vPriceUsd) : '<span class="precio-usd-vacio">No configurado</span>'}</span>
+                  <span class="producto-precios__value producto-precios__value--usd">${vPriceUsd > 0 ? formatPrecioUsd(vPriceUsd) : '<span class="precio-usd-vacio" title="USD sin configurar" aria-label="USD sin configurar">&mdash;</span>'}</span>
                   <span class="producto-precios__value">${formatPrecio(vPrice)}</span>
-                </span>
               </span>`;
           })
           .join("")}
       </span>`
-      : `<span class="product-price-stack${precioUsd > 0 ? "" : " product-price-stack--usd-missing"}">
-          <span class="product-price product-price--usd">${precioUsd > 0 ? formatPrecioUsd(precioUsd) : '<span class="precio-usd-vacio">No configurado</span>'}</span>
+      : `<span class="product-price-stack">
+          <span class="product-price product-price--usd">${precioUsd > 0 ? formatPrecioUsd(precioUsd) : '<span class="precio-usd-vacio" title="USD sin configurar" aria-label="USD sin configurar">&mdash;</span>'}</span>
           <span class="product-price">${formatPrecio(precio)}</span>
         </span>`;
 
   return `<tr data-id="${escapeHtml(p.id)}">
         <td><span class="cell-muted">${escapeHtml(serie || "—")}</span></td>
-        <td><span class="cell-muted">${catalogo}</span></td>
-        <td title="${categoria}"><span class="cell-muted">${categoria}</span></td>
         <td>
-          <strong title="${nombre}">${nombre}</strong>
+          <span class="product-name" title="${nombre}">${nombre}</span>
         </td>
         <td class="product-price-cell">
           ${precioHtml}
@@ -219,7 +220,16 @@ async function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): Pr
   filtered = sortProducts(filtered, sortKey, sortDir);
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="cell-muted">No hay productos que coincidan con “${escapeHtml(searchQuery)}”.</td></tr>`;
+    const filtrado = Boolean(catalogoFiltro || categoriaFiltro);
+    tbody.innerHTML = `<tr><td colspan="3">${htmlVacio({
+      titulo: "Sin resultados",
+      texto: query
+        ? `Ningún producto coincide con “${searchQuery.trim()}”${filtrado ? " en este filtro" : ""}.`
+        : "No hay productos en este filtro.",
+      icono: "search",
+      accion: { texto: filtrado ? "Quitar filtros" : "Limpiar búsqueda", pulsa: "" },
+    })}</td></tr>`;
+    tbody.querySelector("button")?.addEventListener("click", () => limpiarFiltros());
     return;
   }
 
@@ -278,21 +288,22 @@ async function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): Pr
         openContextMenu({
           x: event.clientX,
           y: event.clientY,
+          header: { title: `${seleccionados.length} productos seleccionados` },
           items: [
             {
-              label: `Asignar catálogo/categoría (${seleccionados.length})`,
+              label: "Asignar catálogo o categoría",
               icon: "box",
               onClick: () => void asignarCatalogoCategoriaMasivo(seleccionados),
             },
             {
-              label: `Agregar variación (${seleccionados.length})`,
-              icon: "box",
+              label: "Agregar variación",
+              icon: "add",
               onClick: () => void agregarVariaciones(seleccionadosProductos),
             },
             { separator: true },
             {
-              label: `Borrar (${seleccionados.length})`,
-              icon: "close",
+              label: "Eliminar productos",
+              icon: "trash",
               danger: true,
               onClick: () => void borrarSeleccionados(),
             },
@@ -304,7 +315,7 @@ async function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): Pr
       const menuItems: ContextMenuItem[] = [
         {
           label: "Editar producto",
-          icon: "gear",
+          icon: "pencil",
           onClick: () => void editarProducto(product),
         },
         {
@@ -319,25 +330,31 @@ async function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): Pr
         },
         { separator: true },
         {
-          label: "Asignar catálogo/categoría",
+          label: "Asignar catálogo o categoría",
           icon: "box",
           onClick: () => void asignarCatalogoCategoriaMasivo([row]),
         },
         {
           label: "Agregar variación",
-          icon: "box",
+          icon: "add",
           onClick: () => void agregarVariaciones([product]),
         },
         { separator: true },
         {
-          label: "Borrar producto",
-          icon: "close",
+          label: "Eliminar producto",
+          icon: "trash",
           danger: true,
           onClick: () => void borrarProducto(product),
         },
       ];
 
-      openContextMenu({ x: event.clientX, y: event.clientY, items: menuItems });
+      openContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        items: menuItems,
+        header: { title: String(product.name ?? product.modelo ?? "Producto") },
+        anchor: row,
+      });
     });
   });
 
@@ -359,109 +376,24 @@ async function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): Pr
   ]);
 }
 
-function promptCatalogoCategoria(
-  catalogs: { id: string; label: string }[],
-  categories: { id: string; label: string; catalogId: string }[],
-  count: number,
-): Promise<{ catalogId: string; categoryId: string } | null> {
-  return new Promise((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.className = "precio-dialog";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", "Asignar catálogo y categoría");
-
-
-    overlay.innerHTML = `
-      <div class="precio-dialog__panel">
-        <header class="precio-dialog__header">
-          <div class="precio-dialog__icon" aria-hidden="true">${renderIcon("box", { size: 20 })}</div>
-          <div class="precio-dialog__head">
-            <h3 class="precio-dialog__title">Asignar catálogo y categoría</h3>
-            <p class="precio-dialog__product">${count} producto${count === 1 ? "" : "s"} seleccionado${count === 1 ? "" : "s"}</p>
-          </div>
-          <button type="button" class="app-close-btn precio-dialog__close" data-bulk-cancel aria-label="Cerrar" title="Cerrar">
-            ${renderIcon("x", { size: 18 })}
-          </button>
-        </header>
-
-        <div class="precio-dialog__body">
-          <div class="precio-dialog__field">
-            <label class="precio-dialog__label">Catálogo</label>
-            <div data-bulk-catalogo-wrap></div>
-          </div>
-          <div class="precio-dialog__field">
-            <label class="precio-dialog__label">Categoría</label>
-            <div data-bulk-categoria-wrap></div>
-          </div>
-        </div>
-
-        <footer class="precio-dialog__footer">
-          <button type="button" class="btn btn--secondary" data-bulk-cancel>Cancelar</button>
-          <button type="button" class="btn btn--primary" data-bulk-ok>Aplicar</button>
-        </footer>
-      </div>
-    `;
-
-    const getCatOptions = (catId: string) => [
-      { value: "", label: SIN_CATEGORIA_LABEL },
-      ...categories
-        .filter((c) => c.catalogId === catId)
-        .map((c) => ({ value: c.id, label: c.label })),
-    ];
-
-    const initialCatalogId = catalogs[0]?.id ?? "";
-    const initialCategoryOptions = getCatOptions(initialCatalogId);
-
-    const catalogoField = createSelectField({
-      options: catalogs.map((c) => ({ value: c.id, label: c.label })),
-      value: initialCatalogId,
-      ariaLabel: "Catálogo",
-      onChange: (catId) => {
-        const newCatOpts = getCatOptions(catId);
-        categoriaField.setOptions(newCatOpts);
-        categoriaField.setValue(newCatOpts[0]?.value ?? "", true);
-      },
-    });
-
-    const categoriaField = createSelectField({
-      options: initialCategoryOptions,
-      value: initialCategoryOptions[0]?.value ?? "",
-      ariaLabel: "Categoría",
-      onChange: () => {},
-    });
-
-    overlay.querySelector("[data-bulk-catalogo-wrap]")?.appendChild(catalogoField.root);
-    overlay.querySelector("[data-bulk-categoria-wrap]")?.appendChild(categoriaField.root);
-
-    const close = (result: { catalogId: string; categoryId: string } | null): void => {
-      catalogoField.destroy();
-      categoriaField.destroy();
-      void animateModalOut(overlay, ".precio-dialog__panel").then(() => overlay.remove());
-      document.removeEventListener("keydown", onKey);
-      resolve(result);
-    };
-
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") close(null);
-    };
-    document.addEventListener("keydown", onKey);
-
-    overlay
-      .querySelectorAll<HTMLButtonElement>("[data-bulk-cancel]")
-      .forEach((btn) => btn.addEventListener("click", () => close(null)));
-    overlay
-      .querySelector<HTMLButtonElement>("[data-bulk-ok]")
-      ?.addEventListener("click", () =>
-        close({
-          catalogId: catalogoField.getValue(),
-          categoryId: categoriaField.getValue(),
-        }),
-      );
-
-    document.body.appendChild(overlay);
-    animateModalIn(overlay, ".precio-dialog__panel");
+/** Dónde están hoy, si todos comparten el mismo lugar. */
+function ubicacionComun(
+  elegidos: ProductoCatalogo[],
+  config: CatalogConfigData,
+): { catalogId: string; categoryId: string } | undefined {
+  const lugares = elegidos.map((product) => {
+    const raw = catalogoDeProducto(product);
+    const catalogId = config.catalogs.find((c) => c.id === raw || c.label === raw)?.id ?? "";
+    const rawCategoria = categoriaDeProducto(product);
+    const categoryId =
+      config.categories.find((c) => c.catalogId === catalogId && (c.id === rawCategoria || c.label === rawCategoria))
+        ?.id ?? "";
+    return { catalogId, categoryId };
   });
+  const iguales = lugares.every(
+    (lugar) => lugar.catalogId === lugares[0].catalogId && lugar.categoryId === lugares[0].categoryId,
+  );
+  return iguales ? lugares[0] : undefined;
 }
 
 /** Asigna catálogo y categoría a los productos seleccionados (selección múltiple). */
@@ -469,12 +401,13 @@ async function asignarCatalogoCategoriaMasivo(rows: HTMLElement[]): Promise<void
   const ids = rows.map((row) => row.dataset.id).filter((id): id is string => Boolean(id));
   if (ids.length === 0) return;
 
-  const [catalogs, categories] = await Promise.all([
-    loadCatalogoOptions(),
-    loadCategoriaOptions(),
-  ]);
-
-  const seleccion = await promptCatalogoCategoria(catalogs, categories, ids.length);
+  const config = await loadCatalogConfig();
+  const elegidos = getCatalogo().filter((product) => ids.includes(product.id));
+  const seleccion = await pedirUbicacion(
+    config,
+    elegidos.length === 1 ? nombreProducto(elegidos[0]) : `${ids.length} productos`,
+    ubicacionComun(elegidos, config),
+  );
   if (!seleccion) return;
 
   const results = await Promise.all(
@@ -795,7 +728,7 @@ async function promptEditarProducto(
           <div class="precio-dialog__icon" aria-hidden="true">${renderIcon("gear", { size: 20 })}</div>
           <div class="precio-dialog__head">
             <h3 class="precio-dialog__title">${esNuevo ? "Nuevo producto" : "Editar producto"}</h3>
-            <p class="precio-dialog__product" title="${escapeHtml(product.id)}">${escapeHtml(esNuevo ? "Se creará al guardar" : product.id)}</p>
+            ${esNuevo ? '<p class="precio-dialog__product">Se creará al guardar.</p>' : ""}
           </div>
           <button type="button" class="app-close-btn precio-dialog__close" data-editar-cancel aria-label="Cerrar" title="Cerrar">
             ${renderIcon("x", { size: 18 })}
@@ -806,7 +739,7 @@ async function promptEditarProducto(
           <span class="editar-producto__preview-name" data-preview-name>${escapeHtml(capitalizeFirst(nombre) || "Nombre del producto")}</span>
           <span class="editar-producto__preview-chip" data-preview-capacity>${escapeHtml(capacidad || "—")}</span>
           <span class="editar-producto__preview-chip" data-preview-catalog>${escapeHtml(catalogoDisplay)}</span>
-          <span class="editar-producto__preview-chip" data-preview-category>${escapeHtml(categoriaDisplay)}</span>
+          <span class="editar-producto__preview-chip" data-preview-category${categoriaSeleccionada ? "" : " hidden"}>${escapeHtml(categoriaDisplay)}</span>
         </div>
 
         <nav class="editar-producto__tabs" role="tablist" aria-label="Secciones del producto">
@@ -835,7 +768,7 @@ async function promptEditarProducto(
               ${textField("editar-nombre", "Nombre", nombre, 160)}
               ${textField("editar-serie", "Serie", serie, 120)}
               ${selectField("editar-catalogo", "Catálogo", catalogoOptionsCompleto, catalogoSeleccionado)}
-              ${selectField("editar-categoria", "Categoría", categoriaOptionsCompleto(catalogoSeleccionado, categoriaIdActual), categoriaValida(catalogoSeleccionado, categoriaIdActual))}
+              ${selectField("editar-categoria", "Categoría (opcional)", categoriaOptionsCompleto(catalogoSeleccionado, categoriaIdActual), categoriaValida(catalogoSeleccionado, categoriaIdActual))}
               ${textField("editar-capacity", "Capacidad", capacidad, 120)}
               <div class="precio-dialog__field" style="gap: 8px;">
                 <label class="precio-dialog__label" for="editar-precio">Precio (CLP)</label>
@@ -1566,18 +1499,29 @@ async function promptEditarProducto(
         previewCatalog.textContent =
           catalogoOptionsCompleto.find((c) => c.id === catalogSelect.value)?.label ?? catalogSelect.value;
         previewCategory.textContent = categoriaLabelFor(categorySelect?.value ?? "");
+        previewCategory.hidden = !categorySelect?.value;
       }
     });
     categorySelect?.addEventListener("change", () => {
       if (previewCategory) {
         previewCategory.textContent = categoriaLabelFor(categorySelect.value);
+        previewCategory.hidden = !categorySelect.value;
       }
     });
 
     let resolved = false;
+    // Escape cierra desde cualquier parte, salvo que haya otro diálogo encima.
+    const alPresionar = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (Array.from(document.querySelectorAll('[role="dialog"]')).pop() !== overlay) return;
+      event.preventDefault();
+      void solicitarCerrar();
+    };
+    document.addEventListener("keydown", alPresionar);
     const cerrar = (value: ProductoUpdateLocal | null): void => {
       if (resolved) return;
       resolved = true;
+      document.removeEventListener("keydown", alPresionar);
       dirty = false;
       void animateModalOut(overlay, ".precio-dialog__panel").then(() => {
         revocarPreview(imagenCarouselSel);
@@ -1704,11 +1648,6 @@ async function promptEditarProducto(
     overlay.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach((input) => {
       input.addEventListener("keydown", (ev: Event) => {
         const event = ev as KeyboardEvent;
-        if (event.key === "Escape") {
-          event.preventDefault();
-          void solicitarCerrar();
-          return;
-        }
         // Enter guarda el producto, salvo en áreas de texto multilínea.
         if (event.key === "Enter" && !(input instanceof HTMLTextAreaElement)) {
           event.preventDefault();
@@ -2094,13 +2033,26 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
   const filtros = document.getElementById("productos-filtros");
   if (!panel) return;
 
+  if (productos.length === 0 && !catalogoRecibido()) {
+    panel.innerHTML = htmlVacio({
+      titulo: "No se pudieron cargar los productos",
+      texto: "Revisa la conexión a internet y vuelve a intentarlo.",
+      icono: "alertCircle",
+      accion: { texto: "Reintentar", pulsa: "" },
+    });
+    panel.querySelector("button")?.addEventListener("click", () => {
+      hasLoaded = false;
+      void renderProductos();
+    });
+    return;
+  }
+
   if (productos.length === 0) {
-    panel.innerHTML = `
-      <div class="empty-state">
-        <div class="empty-state__icon" aria-hidden="true">${renderIcon("information", { size: 26 })}</div>
-        <h2 class="empty-state__title">Catálogo vacío</h2>
-        <p class="empty-state__text">No se encontraron productos en Firestore. Sincroniza el catálogo desde la web.</p>
-      </div>`;
+    panel.innerHTML = htmlVacio({
+      titulo: "Aún no hay productos",
+      texto: "Crea el primero para poder cotizarlo.",
+      accion: { texto: "Nuevo producto", pulsa: '[data-action="nuevo-producto"]', primaria: true },
+    });
     return;
   }
 
@@ -2169,6 +2121,19 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
       },
     });
 
+    limpiarFiltros = () => {
+      searchQuery = catalogoFiltro = categoriaFiltro = "";
+      const buscador = document.getElementById("productos-search") as HTMLInputElement | null;
+      if (buscador) {
+        buscador.value = "";
+        actualizarClear(buscador);
+      }
+      catalogoField.setValue("", true);
+      categoriaField.setOptions(categoriaOptionsFor());
+      categoriaField.setValue("", true);
+      void updateRows(panel, getCatalogo());
+    };
+
     const selectGroup = document.createElement("div");
     selectGroup.className = "filtros-select-group";
     for (const [label, field] of [["Catálogo", catalogoField], ["Categoría", categoriaField]] as const) {
@@ -2213,10 +2178,13 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
         <table class="data-table">
           <thead><tr>
             <th><button type="button" class="data-table__sort" data-sort="serie">Serie<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
-            <th><button type="button" class="data-table__sort" data-sort="catalogo">Catálogo<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
-            <th><button type="button" class="data-table__sort" data-sort="categoria">Categoría<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
             <th><button type="button" class="data-table__sort" data-sort="nombre">Nombre<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
-            <th class="product-price-th"><button type="button" class="data-table__sort" data-sort="precio"><span>Precio</span><span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
+            <th class="product-price-th">
+              <div class="product-price-head">
+                <span>Variante</span>
+                <span>USD</span>
+                <button type="button" class="data-table__sort" data-sort="precio"><span>CLP</span><span class="data-table__sort-icon" aria-hidden="true"></span></button>
+              </div></th>
           </tr></thead>
           <tbody></tbody>
         </table>
@@ -2330,6 +2298,7 @@ export function initProductosView(): void {
     openContextMenu({
       x: rect.left,
       y: rect.bottom + 6,
+      anchor: moreBtn,
       items: [
         {
           icon: "box",
@@ -2341,12 +2310,12 @@ export function initProductosView(): void {
           label: "Importar productos (JSON)",
           onClick: () => importarJson(),
         },
+        { separator: true },
         {
           icon: "fileText",
           label: "Exportar catálogo (JSON)",
           onClick: () => void exportarJson(),
         },
-        { separator: true },
         {
           icon: "database",
           label: "Exportar a Excel",
@@ -2356,6 +2325,11 @@ export function initProductosView(): void {
           icon: "fileText",
           label: "Exportar como PDF",
           onClick: () => void exportarPdf(),
+        },
+        {
+          icon: "download",
+          label: "Exportar como PNG",
+          onClick: () => void exportarPng(),
         },
       ],
     });

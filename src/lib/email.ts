@@ -1,6 +1,6 @@
+import { correoHtml, type FilaResumenCorreo } from "./correo-html";
 import { invoke } from "./runtime";
 import type { CotizacionPdf } from "../services/cotizacion-pdf";
-import { mostrarTopLoader, ocultarTopLoader } from "../ui/loader";
 import {
   obtenerGmailConfigWeb,
   guardarGmailConfigWeb,
@@ -88,6 +88,8 @@ export interface EnviarCorreoInput {
   to: string;
   subject: string;
   body: string;
+  /** Datos que se destacan en el correo, bajo el texto. */
+  resumen?: FilaResumenCorreo[];
   pdf?: CotizacionPdf;
 }
 
@@ -114,9 +116,8 @@ export async function enviarCorreo(input: EnviarCorreoInput): Promise<void> {
     );
   }
   enviandoCorreo = true;
-  mostrarTopLoader();
   try {
-    // Deja que la barra de progreso se pinte antes del trabajo pesado.
+    // Deja que el aviso de envío se pinte antes del trabajo pesado.
     await yieldToUi();
 
     let attachmentPath: string | null = null;
@@ -135,11 +136,11 @@ export async function enviarCorreo(input: EnviarCorreoInput): Promise<void> {
       to: input.to,
       subject: input.subject,
       body: input.body,
+      html: correoHtml(input.body, { resumen: input.resumen, adjunto: input.pdf?.fileName }),
       attachmentPath,
       password,
     });
   } finally {
     enviandoCorreo = false;
-    ocultarTopLoader();
   }
 }

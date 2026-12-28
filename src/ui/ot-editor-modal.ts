@@ -1,6 +1,7 @@
 import "./ot-editor.css";
 import type { SolicitudRemota, OtPagoItem, RegistroOrdenTrabajoPayload } from "../lib/web-api";
 import { registrarOrdenTrabajo } from "../lib/web-api";
+import { crearIdOrigen } from "../lib/origen-solicitud";
 import { renderIcon } from "./icons";
 import { showToast } from "./toast";
 import { showConfirmDialog } from "./confirm-dialog";
@@ -14,7 +15,7 @@ import { openContextMenu, type ContextMenuItem } from "./context-menu";
 import { openNuevaCotizacion } from "./nueva-cotizacion";
 import { createTabSlider } from "./tab-slider";
 import { normalizeText } from "../lib/normalize-text";
-import { documentFecha, toIsoDate, todayIso } from "../lib/document-date";
+import { documentFecha, formatIsoDate, toIsoDate, todayIso } from "../lib/document-date";
 import { caretAfterRutChars, cleanRut, countRutCharsBefore, formatRut, validateRut } from "../lib/rut-format";
 import { isValidEmail } from "../lib/email-format";
 import {
@@ -26,8 +27,10 @@ import {
 } from "../lib/product-colors";
 import { getPrecioVariacion, loadCatalogo, findProducto, type ProductoCatalogo } from "../services/catalog";
 import { animate } from "motion";
+import { animateModalIn, animateModalOut, animatePanelIn, animatePanelOut } from "./motion";
 import { parseNumber } from "../lib/number";
 import {
+  computeDocumentTotals,
   convertUsdToClp,
   formatMoney,
   formatTipoCambio,
@@ -39,6 +42,7 @@ import {
   setLastTipoCambio,
   type Moneda,
 } from "../lib/currency";
+import { totalOt } from "../lib/saldo-ot";
 
 let routeEl: HTMLElement | null = null;
 let contentEl: HTMLElement | null = null;
@@ -111,22 +115,6 @@ function formatMoneyInput(raw: unknown, moneda: Moneda = "CLP"): string {
     if (!isNaN(num) && num > 0) return `$ ${num.toLocaleString("es-CL")}`;
   }
   return str;
-}
-
-function calculateOtTotal(item: SolicitudRemota): number {
-  if (typeof item.total === "number" && item.total > 0) {
-    return item.total;
-  }
-  if (Array.isArray(item.products)) {
-    const sum = item.products.reduce((acc, p) => {
-      const rec = p as Record<string, unknown>;
-      const qty = Number(rec?.quantity ?? rec?.cantidad ?? 1) || 1;
-      const price = Number(rec?.unitPrice ?? rec?.precio ?? rec?.price ?? 0) || 0;
-      return acc + qty * price;
-    }, 0);
-    if (sum > 0) return sum;
-  }
-  return 0;
 }
 
 function generateId(): string {
@@ -216,20 +204,7 @@ function openComprobanteModal(nombre: string, dataUrl: string): void {
   `;
 
   const cerrarComprobante = (): void => {
-    animate(
-      modal,
-      { opacity: 0 },
-      { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
-    );
-    const panel = modal.querySelector<HTMLElement>(".precio-dialog__panel");
-    if (panel) {
-      animate(
-        panel,
-        { opacity: 0, scale: 0.98 },
-        { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
-      );
-    }
-    window.setTimeout(() => modal.remove(), 150);
+    void animateModalOut(modal, ".precio-dialog__panel").then(() => modal.remove());
   };
 
   modal.querySelectorAll("[data-action='close-comp']").forEach(btn => {
@@ -240,19 +215,7 @@ function openComprobanteModal(nombre: string, dataUrl: string): void {
   });
 
   document.body.appendChild(modal);
-  animate(
-    modal,
-    { opacity: [0, 1] },
-    { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
-  );
-  const compPanel = modal.querySelector<HTMLElement>(".precio-dialog__panel");
-  if (compPanel) {
-    animate(
-      compPanel,
-      { opacity: [0, 1], scale: [0.98, 1] },
-      { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
-    );
-  }
+  animateModalIn(modal, ".precio-dialog__panel");
 }
 
 function triggerFileInput(pago: OtPagoItem, onDone: () => void): void {
@@ -295,10 +258,14 @@ export function openOtEditorModal(
   closeOtEditorModal();
 
   const esCreacion = options?.mode === "create";
-  let total = calculateOtTotal(item);
-  let moneda: Moneda = "CLP";
-  let tipoCambio: number | null = null;
-  let aplicaIva = true;
+  // Se mantiene mientras el editor esté abierto: reintentar no duplica la OT.
+  const idOrigen = crearIdOrigen();
+  let total = totalOt(item);
+  // El documento conserva su moneda: sus montos están guardados en ella.
+  let moneda: Moneda = normalizeMoneda(item.moneda);
+  let tipoCambio: number | null =
+    moneda === "USD" ? parseTipoCambio(item.tipoCambio) ?? getLastTipoCambio() : null;
+  let aplicaIva = item.aplicaIva !== false;
   let numeroManual = false;
   let numeroOt = esCreacion ? "" : String(item.folioOt ?? "");
   const fmt = (value: number): string => formatMoney(value, moneda);
@@ -464,7 +431,7 @@ export function openOtEditorModal(
             <div class="ot-abono__grid">
               <label class="ot-route__field">
                 <span class="ot-route__label">Fecha</span>
-                <input type="text" class="ot-input fica-date-input" data-pago-field="fecha" data-datepicker value="${escapeAttr(p.fecha)}" placeholder="AAAA-MM-DD" readonly />
+                <input type="text" class="ot-input fica-date-input" data-pago-field="fecha" data-datepicker value="${escapeAttr(formatIsoDate(p.fecha) || p.fecha)}" placeholder="DD-MM-AAAA" readonly />
               </label>
               <label class="ot-route__field">
                 <span class="ot-route__label">Forma de pago</span>
@@ -526,7 +493,7 @@ export function openOtEditorModal(
         ? "A favor"
         : saldoPendiente > 0
           ? "Por cobrar"
-          : "Pagado";
+          : total > 0 ? "Pagado" : "";
     }
 
     const subPendiente = route.querySelector<HTMLElement>("[data-sub-pendiente]");
@@ -535,7 +502,7 @@ export function openOtEditorModal(
         ? "Pagado por sobre el total"
         : saldoPendiente > 0
           ? "Pendiente de pago"
-          : "Totalmente cubierto";
+          : total > 0 ? "Totalmente cubierto" : "Agrega productos";
     }
 
     const cardPendiente = route.querySelector<HTMLElement>("[data-card-pendiente]");
@@ -597,7 +564,7 @@ export function openOtEditorModal(
         ...payload,
       };
 
-      const pdf = await generarOtPdf(previewItem);
+      const pdf = await generarOtPdf(previewItem, moneda);
 
       if (!route.isConnected) return;
       const host = route.querySelector<HTMLElement>("[data-pdf-preview]");
@@ -646,13 +613,8 @@ export function openOtEditorModal(
       ...(p.selectedColorId ? { selectedColorId: p.selectedColorId } : {}),
       ...(p.selectedColor ? { selectedColor: p.selectedColor } : {}),
     }));
-    total = roundMoney(
-      [...seleccionProductos.values()].reduce(
-        (sum, p) => sum + p.unitPrice * p.quantity,
-        0,
-      ),
-      moneda,
-    );
+    // Mismo cálculo que el PDF y el servidor (en USD suma el IVA).
+    total = computeDocumentTotals([...seleccionProductos.values()], moneda, aplicaIva).total;
     item.total = total;
 
     const totalEl = route.querySelector<HTMLElement>("[data-val-total]");
@@ -918,15 +880,16 @@ export function openOtEditorModal(
         <div class="ot-route__sum">
           <span class="ot-route__sum-label">Total OT</span>
           <span class="ot-route__sum-val" data-val-total>${fmt(total)}</span>
+          ${moneda === "USD" && aplicaIva ? `<span class="ot-route__sum-sub">IVA 21% incluido</span>` : ""}
         </div>
         <div class="ot-route__sum ot-route__sum--abonado">
           <span class="ot-route__sum-label">Abonado <em class="ot-route__sum-badge" data-badge-abonado>${pct}%</em></span>
           <span class="ot-route__sum-val" data-val-abonado>${fmt(totalAbonado)}</span>
         </div>
         <div class="ot-route__sum ${saldoPendiente > 0 ? "ot-route__sum--pendiente" : "ot-route__sum--pagado"}" data-card-pendiente>
-          <span class="ot-route__sum-label">${saldoFavor > 0 ? "Saldo a favor" : "Pendiente"} <em class="ot-route__sum-badge" data-badge-pendiente>${saldoFavor > 0 ? "A favor" : saldoPendiente > 0 ? "Por cobrar" : "Pagado"}</em></span>
+          <span class="ot-route__sum-label">${saldoFavor > 0 ? "Saldo a favor" : "Pendiente"} <em class="ot-route__sum-badge" data-badge-pendiente>${saldoFavor > 0 ? "A favor" : saldoPendiente > 0 ? "Por cobrar" : total > 0 ? "Pagado" : ""}</em></span>
           <span class="ot-route__sum-val" data-val-pendiente>${fmt(saldoFavor > 0 ? saldoFavor : saldoPendiente)}</span>
-          <span class="ot-route__sum-sub" data-sub-pendiente>${saldoFavor > 0 ? "Pagado por sobre el total" : saldoPendiente > 0 ? "Pendiente de pago" : "Totalmente cubierto"}</span>
+          <span class="ot-route__sum-sub" data-sub-pendiente>${saldoFavor > 0 ? "Pagado por sobre el total" : saldoPendiente > 0 ? "Pendiente de pago" : total > 0 ? "Totalmente cubierto" : "Agrega productos"}</span>
         </div>
       </div>
     </div>
@@ -987,7 +950,7 @@ export function openOtEditorModal(
               </div>
               <div class="ot-route__field">
                 <label class="ot-route__label" for="ot-fecha-emision">Fecha de emisión</label>
-                <input id="ot-fecha-emision" class="form-input fica-date-input" type="text" data-datepicker value="${escapeAttr(fechaEmision)}" placeholder="AAAA-MM-DD" readonly />
+                <input id="ot-fecha-emision" class="form-input fica-date-input" type="text" data-datepicker value="${escapeAttr(formatIsoDate(fechaEmision))}" placeholder="DD-MM-AAAA" readonly />
               </div>
               <div class="ot-route__field">
                 <label class="ot-route__label" for="ot-cliente-rut">RUT</label>
@@ -1045,11 +1008,11 @@ export function openOtEditorModal(
             <div class="ot-route__grid">
               <div class="ot-route__field">
                 <label class="ot-route__label" for="ot-fecha-entrega">Fecha de entrega comprometida</label>
-                <input id="ot-fecha-entrega" class="form-input fica-date-input" type="text" data-datepicker value="${escapeAttr(fechaEntrega)}" placeholder="AAAA-MM-DD" readonly />
+                <input id="ot-fecha-entrega" class="form-input fica-date-input" type="text" data-datepicker value="${escapeAttr(formatIsoDate(fechaEntrega) || fechaEntrega)}" placeholder="DD-MM-AAAA" readonly />
               </div>
               <div class="ot-route__field">
                 <label class="ot-route__label" for="ot-fecha-despacho">Fecha de despacho (gestión)</label>
-                <input id="ot-fecha-despacho" class="form-input fica-date-input" type="text" data-datepicker value="${escapeAttr(fechaDespacho)}" placeholder="AAAA-MM-DD" readonly />
+                <input id="ot-fecha-despacho" class="form-input fica-date-input" type="text" data-datepicker value="${escapeAttr(formatIsoDate(fechaDespacho) || fechaDespacho)}" placeholder="DD-MM-AAAA" readonly />
               </div>
               <div class="ot-route__field">
                 <label class="ot-route__label" for="ot-forma-entrega">Forma de entrega / transporte</label>
@@ -1347,8 +1310,7 @@ export function openOtEditorModal(
 
     route.querySelector<HTMLSelectElement>("#ot-aplicar-iva")?.addEventListener("change", (event) => {
       aplicaIva = (event.currentTarget as HTMLSelectElement).value !== "0";
-      markDirty();
-      scheduleLivePdfUpdate(80);
+      syncProductos();
     });
 
     route.querySelector<HTMLInputElement>("[data-productos-search]")?.addEventListener("input", (event) => {
@@ -1396,7 +1358,11 @@ export function openOtEditorModal(
             "USD",
             tipoCambio,
           );
-          renderProductos();
+          const card = resetPriceBtn.closest<HTMLElement>(".card-list__item");
+          const product = catalogo?.find(entry => entry.id === id);
+          const next = product && productCardElement(product);
+          if (card && next) card.replaceWith(next);
+          else renderProductos();
           syncProductos();
           markDirty();
         }
@@ -1533,14 +1499,15 @@ export function openOtEditorModal(
 
         if (p.comprobanteData) {
           menuItems.push({
-            label: `Ver comprobante (${p.comprobanteNombre ? (p.comprobanteNombre.length > 18 ? p.comprobanteNombre.slice(0, 15) + '…' : p.comprobanteNombre) : "Archivo"})`,
+            label: "Ver comprobante",
+            ...(p.comprobanteNombre ? { detail: p.comprobanteNombre } : {}),
             icon: "eye",
             onClick: () => {
               openComprobanteModal(p.comprobanteNombre ?? "Comprobante", p.comprobanteData!);
             },
           });
           menuItems.push({
-            label: "Reemplazar comprobante...",
+            label: "Reemplazar comprobante…",
             icon: "folderOpen",
             onClick: () => {
               triggerFileInput(p, () => refreshPagosTableOnly());
@@ -1558,7 +1525,7 @@ export function openOtEditorModal(
           });
         } else {
           menuItems.push({
-            label: "Adjuntar comprobante...",
+            label: "Adjuntar comprobante…",
             icon: "add",
             onClick: () => {
               triggerFileInput(p, () => refreshPagosTableOnly());
@@ -1569,14 +1536,20 @@ export function openOtEditorModal(
         menuItems.push({ separator: true });
         menuItems.push({
           label: "Eliminar abono",
-          icon: "close",
+          icon: "trash",
           danger: true,
           onClick: () => {
             removePago(idx);
           },
         });
 
-        openContextMenu({ x: e.clientX, y: e.clientY, items: menuItems });
+        openContextMenu({
+          x: e.clientX,
+          y: e.clientY,
+          items: menuItems,
+          header: { title: `Abono ${idx + 1}`, detail: fmt(Number(p.monto) || 0) },
+          anchor: row,
+        });
       });
 
       pagosContainer.addEventListener("input", (e) => {
@@ -1589,7 +1562,7 @@ export function openOtEditorModal(
         const p = draftPagos.find(item => item.id === id);
         if (!p) return;
 
-        if (field === "fecha") p.fecha = target.value;
+        if (field === "fecha") p.fecha = toIsoDate(target.value);
         if (field === "monto") {
           // En CLP se leen solo dígitos: el punto es de miles, nunca decimal.
           // Formatear en cada pulsación con parseNumber rompía los montos de
@@ -1743,8 +1716,10 @@ export function openOtEditorModal(
   } {
     const numFac = route.querySelector<HTMLInputElement>("#ot-num-factura")?.value.trim();
     const fechaEmisionInput = route.querySelector<HTMLInputElement>("#ot-fecha-emision")?.value;
-    const fe = route.querySelector<HTMLInputElement>("#ot-fecha-entrega")?.value;
-    const fd = route.querySelector<HTMLInputElement>("#ot-fecha-despacho")?.value;
+    const feTexto = route.querySelector<HTMLInputElement>("#ot-fecha-entrega")?.value;
+    const fe = toIsoDate(feTexto) || feTexto;
+    const fdTexto = route.querySelector<HTMLInputElement>("#ot-fecha-despacho")?.value;
+    const fd = toIsoDate(fdTexto) || fdTexto;
     const formE = route.querySelector<HTMLSelectElement>("#ot-forma-entrega")?.value;
     const vd = route.querySelector<HTMLInputElement>("#ot-valor-despacho")?.value.trim();
     const dd = route.querySelector<HTMLInputElement>("#ot-direccion-despacho")?.value.trim();
@@ -1857,7 +1832,7 @@ export function openOtEditorModal(
       }
     }
 
-    if (moneda === "USD" && !tipoCambio) {
+    if (esCreacion && moneda === "USD" && !tipoCambio) {
       setActiveSection(0);
       route.querySelector<HTMLInputElement>("#ot-tipo-cambio")?.focus({ preventScroll: true });
       showToast({
@@ -1920,6 +1895,10 @@ export function openOtEditorModal(
         .filter((p): p is NonNullable<typeof p> => p !== null);
 
       const registro: RegistroOrdenTrabajoPayload = {
+        id: idOrigen,
+        estado: "aprobada_ot",
+        enOT: true,
+        sinCotizacion: true,
         clientName,
         clientPhone: String(item.clientPhone ?? "").trim() || undefined,
         clientRut: String(item.clientRut ?? "").trim() || undefined,
@@ -1991,6 +1970,7 @@ export function openOtEditorModal(
         enOT: true,
       } as unknown as SolicitudRemota;
       delete (nuevoItem as unknown as Record<string, unknown>).ot;
+      delete (nuevoItem as unknown as Record<string, unknown>).sinCotizacion;
 
       if (moneda === "USD" && tipoCambio) {
         setLastTipoCambio(tipoCambio);
@@ -2088,11 +2068,8 @@ export function openOtEditorModal(
   bindEvents();
   content.appendChild(route);
   routeEl = route;
-  animate(
-    route,
-    { opacity: [0, 1], transform: ["translateY(10px)", "none"] },
-    { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
-  );
+  animate(route, { opacity: [0, 1] }, { duration: 0.16, ease: [0.16, 1, 0.3, 1] });
+  animatePanelIn(route, "horizontal", ".ot-route__eyebrow");
 
   // Catálogo para la pestaña Productos (se reutiliza la caché si ya está cargado).
   renderProductos();
@@ -2185,15 +2162,10 @@ export function closeOtEditorModal(): void {
   if (routeEl) {
     const el = routeEl;
     routeEl = null;
-    animate(
-      el,
-      { opacity: 0, transform: "translateY(8px)" },
-      { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
-    );
-    window.setTimeout(() => {
+    void animatePanelOut(el, el, "horizontal").then(() => {
       el.remove();
       if (!routeEl) cont?.classList.remove("content--routing");
-    }, 170);
+    });
   } else {
     cont?.classList.remove("content--routing");
   }

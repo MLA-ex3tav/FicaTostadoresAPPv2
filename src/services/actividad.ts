@@ -186,6 +186,11 @@ function estadoDe(item: SolicitudRemota, fallback: string): string {
     : fallback;
 }
 
+/** «CO 03240»; el folio de una OT sin cotización se deja como «OT 1286». */
+function folioConPrefijo(folio: string): string {
+  return /^OT\b/i.test(folio) ? folio : `CO ${numeroFolio(folio)}`;
+}
+
 function numeroFolio(value: unknown): string {
   return String(value ?? "")
     .trim()
@@ -558,8 +563,8 @@ function eventoComparado(
       origen,
       "folio",
       "Folio",
-      folioAntes ? `CO ${numeroFolio(folioAntes)}` : "Sin folio",
-      folioDespues ? `CO ${numeroFolio(folioDespues)}` : "Sin folio",
+      folioAntes ? folioConPrefijo(folioAntes) : "Sin folio",
+      folioDespues ? folioConPrefijo(folioDespues) : "Sin folio",
       listaDetalle(extras, "También cambió: "),
       "info",
       momentoDe(actual, "edicion", ahora),

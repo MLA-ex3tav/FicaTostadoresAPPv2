@@ -2,8 +2,6 @@ import { jsPDF } from "jspdf";
 import type { SolicitudRemota } from "../lib/web-api";
 import {
   findProducto,
-  getPrecioLocal,
-  getPrecioUsdLocal,
   getPrecioUsdVariacion,
   getPrecioVariacion,
   getNombreVariacion,
@@ -76,6 +74,7 @@ function buildFullAddress(address?: string | null, comuna?: string | null): stri
 }
 
 import { parseNumber } from "../lib/number";
+import { precioGuardado } from "../lib/precio-linea";
 
 function numberFrom(...values: unknown[]): number {
   for (const value of values) {
@@ -90,6 +89,7 @@ function numberFrom(...values: unknown[]): number {
 function lineItem(
   item: unknown,
   moneda: Moneda,
+  monedaDocumento: unknown,
 ): {
   code: string;
   name: string;
@@ -102,17 +102,10 @@ function lineItem(
   const variacionId = typeof record.variacionId === "string" ? record.variacionId : undefined;
 
   const unitPrice =
-    moneda === "USD"
-      ? product
-        ? variacionId
-          ? getPrecioUsdVariacion(product, variacionId)
-          : getPrecioUsdLocal(product)
-        : numberFrom(record.unitPriceUsd, record.priceUsd, 0)
-      : product
-        ? variacionId
-          ? getPrecioVariacion(product, variacionId)
-          : getPrecioLocal(product)
-        : numberFrom(record.price, record.precio, record.unitPrice, 0);
+    precioGuardado(record, monedaDocumento, moneda) ??
+    (moneda === "USD"
+      ? getPrecioUsdVariacion(product, variacionId)
+      : getPrecioVariacion(product, variacionId));
 
   const nombreBase = text(record.name ?? product?.name);
   const nombreVariacion = variacionId && product
@@ -149,7 +142,7 @@ function fingerprint(item: SolicitudRemota, moneda: Moneda): string {
       const record = product && typeof product === "object"
         ? (product as Record<string, unknown>)
         : {};
-      const line = lineItem(product, moneda);
+      const line = lineItem(product, moneda, item.moneda);
       return [
         record.productId ?? record.id ?? "",
         line.code,
@@ -292,7 +285,7 @@ export async function generarCotizacionPdf(
 
   const esMantenimiento = item.esMantenimiento === true;
   const rawProducts = Array.isArray(item.products)
-    ? item.products.map((product) => lineItem(product, moneda))
+    ? item.products.map((product) => lineItem(product, moneda, item.moneda))
     : [];
 
   const products = rawProducts.map((p) => {

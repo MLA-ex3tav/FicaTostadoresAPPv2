@@ -1,7 +1,7 @@
 /* Mismo diseño en APPv2 y MOVIL. Mantener ambas copias sincronizadas. */
 .devtools {
   --dev-bg: var(--bg-card, var(--surface-raised, #262626));
-  --dev-input: var(--bg-primary, var(--surface, #202020));
+  --dev-input: var(--bg-primary, var(--surface, var(--bg-main, #202020)));
   --dev-text: var(--text-primary, var(--text, #eeeeee));
   --dev-muted: var(--text-muted, var(--muted, #aaa));
   --dev-border: transparent;

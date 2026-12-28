@@ -11,8 +11,10 @@ import {
 import { renderIcon, type IconName } from "./icons";
 import { navigateTo, type ViewId } from "./sidebar";
 import {
+  estadoSoporte,
   getSolicitudDate,
   getSolicitudLocal,
+  isSolicitudPendiente,
   subscribeSolicitudes,
   type SolicitudesState,
 } from "../services/solicitudes";
@@ -33,10 +35,14 @@ import {
 import { actualizarCotizacionRemota, avanzarEstadoSolicitud } from "../services/solicitudes";
 import { showConfirmDialog } from "./confirm-dialog";
 import { showToast } from "./toast";
+import { htmlDatosDesactualizados, htmlErrorCarga } from "./error-carga";
+import { renderLoadingState } from "./loading-state";
 import { focusSolicitud, type VistaConFoco } from "./focus";
 import type { SolicitudRemota } from "../lib/web-api";
 import { parseTimestampMs } from "../lib/recency";
 import { devStorageKey } from "../lib/dev-mode";
+import { formatMoney } from "../lib/currency";
+import { porCobrarPorMoneda } from "../lib/saldo-ot";
 
 const OT_ESTADOS = ["aprobada_ot", "en_produccion", "terminada", "entregada"];
 const COT_FINAL = new Set([
@@ -138,26 +144,6 @@ function esMantencion(item: SolicitudRemota): boolean {
   return item.esMantenimiento === true;
 }
 
-function montoTotal(item: SolicitudRemota): number {
-  if (Number.isFinite(Number(item.total)) && Number(item.total) > 0) {
-    return Number(item.total);
-  }
-  const products = Array.isArray(item.products) ? item.products : [];
-  return products.reduce((acc, product) => {
-    if (!product || typeof product !== "object") return acc;
-    const row = product as { unitPrice?: unknown; quantity?: unknown };
-    return acc + (Number(row.unitPrice) || 0) * (Number(row.quantity) || 1);
-  }, 0);
-}
-
-function saldoPendiente(item: SolicitudRemota): number {
-  if (Number.isFinite(Number(item.saldoPendiente))) {
-    return Math.max(0, Number(item.saldoPendiente));
-  }
-  const abonado = Number.isFinite(Number(item.saldoAbonado)) ? Number(item.saldoAbonado) : 0;
-  return Math.max(0, montoTotal(item) - abonado);
-}
-
 function fechaEntrega(item: SolicitudRemota): Date | null {
   const ms = parseTimestampMs(item.fechaEntrega);
   return ms ? new Date(ms) : null;
@@ -222,6 +208,7 @@ function kpiCard(
   tone: "accent" | "warning" | "info" | "success" | "muted",
   hint: string,
   goto: ViewId,
+  valorExtra = "",
 ): string {
   return `
     <button type="button" class="dash-kpi dash-kpi--${tone}" data-goto="${goto}">
@@ -229,6 +216,7 @@ function kpiCard(
       <span class="dash-kpi__body">
         <span class="dash-kpi__label">${escapeHtml(label)}</span>
         <span class="dash-kpi__value">${escapeHtml(value)}</span>
+        ${valorExtra ? `<span class="dash-kpi__extra">${escapeHtml(valorExtra)}</span>` : ""}
         <span class="dash-kpi__hint">${escapeHtml(hint)}</span>
       </span>
     </button>`;
@@ -668,6 +656,17 @@ async function deshacerActividad(clave: string): Promise<void> {
 }
 
 function renderDashboard(root: HTMLElement, state: SolicitudesState): void {
+  if (state.cotizaciones.length === 0 && state.soporte.length === 0 && (state.error || state.loading || state.lastUpdatedAt === null)) {
+    // Un cero aquí se leería como «no hay trabajo».
+    chartDashboard?.destroy();
+    chartDashboard = null;
+    ultimaFirmaGrafico = "";
+    root.innerHTML = state.error
+      ? htmlErrorCarga("No se pudo cargar el resumen", state)
+      : renderLoadingState("Cargando el resumen…");
+    return;
+  }
+
   const inicial = firstRender;
   const reducido =
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -676,6 +675,8 @@ function renderDashboard(root: HTMLElement, state: SolicitudesState): void {
   const cotizacionesActivas = cotizaciones.filter(
     (item) => !esOT(item) && !esMantencion(item) && esCotizacionActiva(item),
   );
+  // Mismo criterio que la sección Cotizaciones y el número del menú lateral.
+  const cotizacionesPendientes = cotizacionesActivas.filter(isSolicitudPendiente);
   const ot = cotizaciones.filter(esOT);
   const otPorIniciar = ot.filter((item) => estadoDe(item, "aprobada_ot") === "aprobada_ot");
   const otEnProduccion = ot.filter((item) => estadoDe(item) === "en_produccion");
@@ -688,7 +689,7 @@ function renderDashboard(root: HTMLElement, state: SolicitudesState): void {
       estadoDe(item) !== "aprobada",
   );
   const soporteAbierto = soporte.filter((item) =>
-    ["abierta", "en_curso"].includes(estadoDe(item, "abierta")),
+    ["abierta", "en_curso"].includes(estadoSoporte(item)),
   );
   const otAtencion = ot.filter((item) => item.necesitaModificacion === true);
   const otListasParaIniciar = otPorIniciar.filter(
@@ -706,29 +707,37 @@ function renderDashboard(root: HTMLElement, state: SolicitudesState): void {
   const entregasSemanaPendientes = entregasSemana.filter(
     (item) => !entregasVencidas.includes(item),
   );
-  const nuevasHoy = cotizacionesActivas.filter((item) =>
+  const nuevasHoy = cotizacionesPendientes.filter((item) =>
     esHoy(getSolicitudDate(item)),
   ).length;
-  const porCobrar = ot.reduce((acc, item) => acc + saldoPendiente(item), 0);
+  const porCobrar = porCobrarPorMoneda(ot);
 
   const kpis = [
     kpiCard(
       "Cotizaciones pendientes",
-      String(cotizacionesActivas.length),
+      String(cotizacionesPendientes.length),
       "fileText",
       "accent",
-      nuevasHoy > 0 ? `${nuevasHoy} nuevas hoy` : "Sin nuevas hoy",
+      nuevasHoy > 0 ? `${nuevasHoy} ${nuevasHoy === 1 ? "nueva" : "nuevas"} hoy` : "Sin nuevas hoy",
       "cotizaciones",
     ),
     kpiCard("OT por iniciar", String(otPorIniciar.length), "clipboardList", "warning", "Listas para producción", "ot"),
     kpiCard("OT en producción", String(otEnProduccion.length), "play", "info", "En taller ahora", "ot"),
     kpiCard("Soporte abierto", String(soporteAbierto.length), "headphones", "muted", "Tickets sin cerrar", "soporte"),
     kpiCard("Entregas esta semana", String(entregasSemana.length), "history", "success", "OT con fecha próxima", "ot"),
-    kpiCard("Por cobrar", formatoMonto(porCobrar), "dollarSign", "muted", "Saldo pendiente en OT", "ot"),
+    kpiCard(
+      "Por cobrar",
+      formatoMonto(porCobrar.CLP),
+      "dollarSign",
+      "muted",
+      "Saldo pendiente en OT",
+      "ot",
+      porCobrar.USD > 0 ? formatMoney(porCobrar.USD, "USD") : "",
+    ),
   ].join("");
 
   const etapas = [
-    { label: "Cotizaciones pendientes", value: cotizacionesActivas.length, goto: "cotizaciones" as ViewId },
+    { label: "Cotizaciones pendientes", value: cotizacionesPendientes.length, goto: "cotizaciones" as ViewId },
     { label: "OT por iniciar", value: otPorIniciar.length, goto: "ot" as ViewId },
     { label: "En producción", value: otEnProduccion.length, goto: "ot" as ViewId },
     { label: "Terminadas", value: otTerminadas.length, goto: "ot" as ViewId },
@@ -756,11 +765,11 @@ function renderDashboard(root: HTMLElement, state: SolicitudesState): void {
 
   if (entregasVencidas.length > 0) alertas.push(alerta("Entregas vencidas", entregasVencidas.length, "Fecha de entrega pasada", "ot", "danger"));
   if (otAtencion.length > 0) alertas.push(alerta("OT con cambios pendientes", otAtencion.length, "Requieren revisión", "ot"));
-  if (cotizacionesActivas.length > 0) {
+  if (cotizacionesPendientes.length > 0) {
     const hint = nuevasHoy > 0
       ? `${nuevasHoy} nueva${nuevasHoy === 1 ? "" : "s"} hoy`
       : "Pendientes de aprobación";
-    alertas.push(alerta("Cotizaciones por aprobar", cotizacionesActivas.length, hint, "cotizaciones", "info"));
+    alertas.push(alerta("Cotizaciones por aprobar", cotizacionesPendientes.length, hint, "cotizaciones", "info"));
   }
   if (mantenciones.length > 0) alertas.push(alerta("Mantenciones por aprobar", mantenciones.length, "Creadas en la app", "soporte", "accent"));
   if (otListasParaIniciar.length > 0) alertas.push(alerta("OT por iniciar", otListasParaIniciar.length, "Listas para producción", "ot"));
@@ -860,6 +869,7 @@ function renderDashboard(root: HTMLElement, state: SolicitudesState): void {
 
   root.innerHTML = `
     <div class="dashboard${inicial ? "" : " dashboard--settled"}">
+      ${htmlDatosDesactualizados(state)}
       <div class="dash-kpis">${kpis}</div>
 
       <div class="dash-grid">

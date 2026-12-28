@@ -1,10 +1,10 @@
-/* Modales de catálogos y categorías: superficies y controles compartidos. */
+/* Formularios chicos sobre .precio-dialog: perfiles (Ajustes) y nueva solicitud de soporte. */
 .catalogo-editor .precio-dialog__panel { border-radius: 10px; background: var(--bg-card); border: none; }
 .catalogo-editor .precio-dialog__header { padding: 18px 22px; background: transparent; gap: 14px; align-items: flex-start; }
 .catalogo-editor .precio-dialog__icon { display: none; }
 .catalogo-editor .precio-dialog__title { font-family: var(--font-sans); font-size: 19px; font-weight: 600; letter-spacing: -.025em; line-height: 1.3; }
 .catalogo-editor .precio-dialog__product { margin-top: 7px; font-size: 12px; line-height: 1.6; letter-spacing: 0; color: var(--text-muted); }
-.catalogo-editor .precio-dialog__body:not(.catalogo-modal__body) { padding: 24px; gap: 22px; }
+.catalogo-editor .precio-dialog__body { padding: 24px; gap: 22px; }
 .catalogo-editor .precio-dialog__label { font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; }
 .catalogo-editor .precio-dialog__field { gap: 8px; }
 .catalogo-editor .editar-producto__input, .catalogo-editor .custom-select__trigger { min-height: 40px; border-radius: 6px; background: var(--bg-card); font-size: 13px; }
@@ -13,49 +13,7 @@
 .catalogo-editor .btn { border-radius: 6px; min-height: 34px; font-size: 12px; font-weight: 500; box-shadow: none; }
 .catalogo-editor .precio-dialog__footer .btn--secondary { border-color: transparent; background: transparent; color: var(--text-muted); }
 .catalogo-editor .precio-dialog__footer .btn--secondary:hover { color: var(--text-primary); background: var(--bg-hover); }
-.catalogo-editor .precio-dialog__panel--catalogo-config { width: min(1120px, 96vw); height: min(700px, calc(100dvh - 32px)); border-radius: 14px; }
-.catalogo-editor .precio-dialog__body--catalogo-config.catalogo-modal__body { grid-template-columns: minmax(0, 0.85fr) minmax(320px, 1.15fr); grid-template-rows: auto minmax(0, 1fr); }
-.catalogo-editor .catalogo-modal__toolbar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 22px; min-height: 50px; border-bottom: 1px solid var(--border-subtle); }
-.catalogo-editor .catalogo-modal__tab { display: inline-flex; align-items: center; gap: 7px; height: 50px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
-.catalogo-editor .catalogo-modal__tab svg { color: var(--accent); }
-.catalogo-editor .catalogo-modal__tab:hover { color: var(--text-primary); }
-.catalogo-editor .catalogo-modal__tab.is-selected { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
-.catalogo-editor .catalogo-modal__tab-count { min-width: 20px; height: 18px; padding: 0 5px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-size: 10px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-.catalogo-editor .catalogo-modal__toolbar-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.catalogo-editor .catalogo-modal__action { width: auto; border: 0; background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 500; border-radius: 6px; padding: 7px 9px; }
-.catalogo-editor .catalogo-modal__action:hover { background: var(--bg-hover); color: var(--text-primary); }
-.catalogo-editor .catalogo-modal__action--danger:hover { background: color-mix(in srgb, #ef4444 12%, transparent); color: #ef4444; }
-.catalogo-editor .catalogo-modal__main { padding: 16px 18px; border-right: 1px solid var(--border-subtle); min-height: 0; overflow-y: auto; }
-.catalogo-editor .catalogo-modal__productos { padding: 16px 20px; min-height: 0; overflow-y: auto; }
-.catalogo-editor .catalogo-modal__main-head { padding: 0 0 12px; margin: 0; }
-.catalogo-editor .catalogo-modal__eyebrow { font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; }
-.catalogo-editor .catalogo-modal__row { border: 0; border-bottom: 1px solid var(--border-subtle); border-radius: 0; margin-bottom: 0; padding: 10px 8px; background: transparent; }
-.catalogo-editor .catalogo-modal__row:last-child { border-bottom: 0; }
-.catalogo-editor .catalogo-modal__row:hover { background: var(--bg-hover); }
-.catalogo-editor .catalogo-modal__row.is-selected { background: color-mix(in srgb, var(--accent) 8%, transparent); border-color: transparent; box-shadow: inset 2px 0 0 var(--accent); }
-.catalogo-editor .catalogo-modal__row-title { font-family: var(--font-sans); font-size: 13px; font-weight: 600; }
-.catalogo-editor .catalogo-modal__row-desc { font-size: 11px; line-height: 1.6; }
-.catalogo-editor .catalogo-modal__row-count { font-size: 10px; font-variant-numeric: tabular-nums; }
-.catalogo-editor .catalogo-modal__row-actions { opacity: 1; visibility: visible; }
-.catalogo-editor .catalogo-modal__icon-btn { border-radius: 5px; }
 .catalogo-editor svg { flex-shrink: 0; }
-#catalogos-root .data-table tbody tr { cursor: pointer; }
-
-/* Modal de productos vinculados: misma jerarquía que el resto de la app. */
-.catalogo-editor .precio-dialog__panel--vinculados { width: min(680px, 94vw); border-radius: 14px; }
-.catalogo-editor .vinculados-modal__header { padding: 18px 22px; }
-.catalogo-editor .vinculados-modal__header .precio-dialog__title { font-size: 19px; }
-.catalogo-editor .precio-dialog__body--vinculados { padding: 6px 22px 16px; }
-.catalogo-editor .vinculados-row { padding: 12px 4px; }
-.catalogo-editor .vinculados-row__name { font-size: 13.5px; }
-.catalogo-editor .vinculados-row__price { font-family: var(--font-sans); font-size: 13px; }
-.catalogo-editor .vinculados-modal__footer { padding: 0 22px 16px; }
-.catalogo-editor .vinculados-modal__empty-title { font-family: var(--font-sans); font-size: 14px; text-transform: none; letter-spacing: 0; }
-.catalogo-editor .catalogo-modal__header .precio-dialog__title { font-size: 19px; }
 @media (max-width: 760px) {
-  .catalogo-editor .precio-dialog__body--catalogo-config.catalogo-modal__body { display: flex; flex-direction: column; overflow-y: auto; }
-  .catalogo-editor .catalogo-modal__toolbar { padding: 0 16px; flex-wrap: wrap; }
-  .catalogo-editor .catalogo-modal__main, .catalogo-editor .catalogo-modal__productos { overflow: visible; flex-shrink: 0; padding: 16px; border-right: 0; }
-  .catalogo-editor .catalogo-modal__action--danger { margin-left: 0; }
   .catalogo-editor .precio-dialog__header { padding: 20px; }
 }

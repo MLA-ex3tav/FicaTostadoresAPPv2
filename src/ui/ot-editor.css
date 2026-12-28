@@ -2,14 +2,14 @@
 .ot-route--refined .ot-route__back { border: 0; padding-left: 0; font-weight: 500; }
 .ot-route--refined .ot-route__hero { padding: 12px 24px 10px; gap: 18px; background: var(--bg-card); border-bottom: 0; }
 .ot-route--refined .ot-route__avatar { display: none; }
-.ot-route__eyebrow { display: block; margin-bottom: 6px; color: var(--text-muted); font-size: 11px; }
+.ot-route__eyebrow { display: block; width: fit-content; margin-bottom: 6px; color: var(--text-muted); font-size: 11px; }
 .ot-route--refined .ot-route__client { font-family: var(--font-sans); font-size: 21px; font-weight: 600; letter-spacing: -.035em; }
 .ot-route--refined .ot-route__meta { margin-top: 4px; gap: 14px; }
 .ot-route--refined .ot-route__summary { gap: 0; }
 .ot-route--refined .ot-route__sum { min-width: 130px; padding: 4px 22px; border: 0; border-left: 1px solid var(--border-subtle); border-radius: 0; background: transparent; box-shadow: none; }
 .ot-route--refined .ot-route__sum-label { font-size: 11px; font-weight: 500; text-transform: none; letter-spacing: 0; }
 .ot-route--refined .ot-route__sum-val { font-size: 21px; font-family: var(--font-sans); font-weight: 600; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
-.ot-route--refined .ot-route__sum-badge { background: transparent; border: 0; font-size: 10px; }
+.ot-route--refined .ot-route__sum-badge { background: transparent; border: 0; font-size: 11.5px; }
 .ot-route--refined .ot-route__progress-wrap { padding: 0; }
 .ot-route--refined .ot-route__progress { height: 2px; border-radius: 0; margin: 0; }
 .ot-route--refined .ot-route__progress-fill { background: var(--accent); border-radius: 0; }
@@ -40,7 +40,7 @@
 .ot-route--refined .ot-route__footer { background: var(--bg-card); padding: 14px 24px; }
 .ot-route--refined .ot-route__dirty[hidden] { display: none; }
 .ot-route--refined svg { flex-shrink: 0; }
-@media (max-width: 1180px) {
+@media (max-width: 859px) {
   .ot-route--refined .ot-route__body { grid-template-columns: 1fr; }
   .ot-route--refined .ot-route__form { padding-right: 0; }
 }
@@ -116,50 +116,62 @@
   padding: 12px 0 0;
   margin: 14px 0 0;
 }
-.ot-route--refined .ot-route__footer-actions .btn {
+.ot-route--refined .ot-route__footer-actions .btn--secondary {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
-.ot-route--refined .ot-route__footer-actions .btn--primary {
-  color: var(--accent);
-}
 .ot-route--refined .ot-route__footer-actions .btn--secondary {
   color: var(--text-muted);
 }
-.ot-route--refined .ot-route__footer-actions .btn:hover:not(:disabled) {
+.ot-route--refined .ot-route__footer-actions .btn--secondary:hover:not(:disabled) {
   background: transparent;
   border-color: transparent;
   color: var(--accent);
 }
 
-/* Pantalla ancha: el visor PDF sube hasta el encabezado y usa todo el alto
-   disponible a la derecha, en vez de empezar debajo del resumen. */
-@media (min-width: 1181px) {
+/* El editor cubre toda la ventana, también la barra lateral. Va por debajo de
+   diálogos, calendarios y avisos. */
+.ot-route--refined { position: fixed; inset: 0; z-index: 900; }
+
+.ot-route--refined .ot-route__card--productos .search-field { width: 100%; max-width: none; }
+[data-theme="light"] .ot-route__alert-text strong { color: #b91c1c; }
+
+/* Dos mitades: a la izquierda el formulario, a la derecha el PDF de arriba a abajo. */
+@media (min-width: 860px) {
   .ot-route--refined {
     display: grid;
-    grid-template-columns: minmax(380px, 0.82fr) minmax(0, 1.18fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto auto auto auto minmax(0, 1fr);
     grid-template-areas:
-      "topbar topbar"
+      "topbar preview"
       "hero preview"
       "progress preview"
       "alert preview"
       "main preview";
   }
-  .ot-route--refined .ot-route__topbar { grid-area: topbar; }
-  .ot-route--refined .ot-route__hero { grid-area: hero; flex-direction: column; align-items: stretch; gap: 12px; }
-  .ot-route--refined .ot-route__progress-wrap { grid-area: progress; }
-  .ot-route--refined .ot-route__alert { grid-area: alert; margin: 10px 0 0 24px; }
-  .ot-route--refined .ot-route__body { display: contents; }
-  .ot-route--refined .ot-route__main { grid-area: main; padding: 12px 0 20px 24px; }
-  .ot-route--refined .ot-route__preview { grid-area: preview; margin: 14px 24px 20px; }
-}
-
-/* Ventana muy ancha: los totales ocupan todo el ancho de la columna
-   en vez de quedar agrupados a la izquierda. */
-@media (min-width: 1500px) {
-  .ot-route--refined .ot-route__summary { width: 100%; }
-  .ot-route--refined .ot-route__sum { flex: 1 1 0; min-width: 0; }
+  .ot-route--refined .ot-route__topbar { grid-area: topbar; flex-wrap: nowrap; padding: 10px 24px; background: transparent; border-bottom: 0; }
+  .ot-route--refined .ot-route__back { white-space: nowrap; }
+  .ot-route--refined .ot-route__breadcrumb { display: none; } /* el número ya está junto al cliente */
+  .ot-route--refined .ot-route__topbar-actions { width: auto; margin-left: auto; }
+  .ot-route--refined .ot-route__hero { grid-area: hero; flex-flow: column nowrap; align-items: stretch; gap: 16px; padding: 6px 24px 16px; background: transparent; }
+  .ot-route--refined .ot-route__title-row { justify-content: space-between; flex-wrap: nowrap; }
+  .ot-route--refined .ot-route__identity-text { flex: 1; }
+  .ot-route--refined .ot-route__client { flex: 1; min-width: 0; max-width: none; }
+  .ot-route__numero-cotizacion { flex-shrink: 0; }
+  .ot-route--refined .ot-route__summary { width: 100%; flex-wrap: nowrap; }
+  .ot-route--refined .ot-route__sum { flex: 1 1 0; min-width: 0; padding: 0 16px; }
   .ot-route--refined .ot-route__sum:first-child { border-left: 0; padding-left: 0; }
+  .ot-route--refined .ot-route__sum-val { font-size: clamp(16px, 1.5vw, 21px); white-space: nowrap; }
+  .ot-route--refined .ot-route__sum [data-badge-pendiente] { display: none; } /* ya lo dice el texto de abajo */
+  .ot-route--refined .ot-route__progress-wrap { grid-area: progress; padding: 0 24px; }
+  .ot-route--refined .ot-route__alert { grid-area: alert; margin: 14px 24px 0; }
+  .ot-route--refined .ot-route__body { display: contents; }
+  .ot-route--refined .ot-route__main { grid-area: main; padding: 4px 24px 16px; }
+  .ot-route--refined .ot-route__main > .ot-route__section-nav { justify-content: space-between; gap: 12px; }
+  /* La barra de desplazamiento queda en el margen: los campos calzan con el resto. */
+  .ot-route--refined .ot-route__form { overflow-y: auto; margin-right: -12px; }
+  .ot-route--refined .ot-route__sum { justify-content: flex-start; }
+  .ot-route--refined .ot-route__sum-label { height: 16px; line-height: 16px; white-space: nowrap; }
+  .ot-route--refined .ot-route__preview { grid-area: preview; min-height: 0; margin: 0; border-left: 1px solid var(--border-subtle); border-radius: 0; box-shadow: none; }
 }

@@ -1,3 +1,4 @@
+import { htmlSinResultados, htmlVacio } from "./estado-vacio";
 import "./clientes-actions.css";
 import { renderLoadingState } from "./loading-state";
 import { avanzarEstadoSolicitud, getSolicitudDate, eliminarSolicitudRemota, subscribeSolicitudes, type SolicitudesState } from "../services/solicitudes";
@@ -5,6 +6,7 @@ import type { SolicitudRemota } from "../lib/web-api";
 import { obtenerCotizacionPdf, obtenerOrdenTrabajoPdf, descargarPdf } from "../services/cotizacion-pdf";
 import { renderIcon } from "./icons";
 import { showToast } from "./toast";
+import { htmlErrorCarga } from "./error-carga";
 import { toastEmailError, toastPdfError } from "./toast-messages";
 import { showConfirmDialog } from "./confirm-dialog";
 import { choosePdfMoneda, abrirPdfConMonedas } from "./pdf-currency";
@@ -12,6 +14,7 @@ import { openContextMenu, type ContextMenuItem } from "./context-menu";
 import { renderRowsChunked, scrollActualContenido } from "./chunk-render";
 import { pageSlice, renderPagination, resetPage } from "./pagination";
 import { getGmailEmail, enviarCorreo } from "../lib/email";
+import { enviarConAvion } from "./correo-vuelo";
 import { enviarWhatsAppMensaje } from "../lib/contact";
 import { animateModalIn, animateModalOut } from "./motion";
 import { trapFocus } from "./focus-trap";
@@ -122,17 +125,13 @@ async function contactarCliente(
   const body = `Hola ${cliente.name},\n\nTe contactamos desde Empresas FICA.${firma}`;
 
   try {
-    await enviarCorreo({
-      to: email,
-      subject: "Contacto · Empresas Fica",
-      body,
-    });
-    showToast({
-      title: "Correo enviado",
-      message: `El mensaje se envió a ${email}.`,
-      tone: "success",
-      icon: "check",
-    });
+    await enviarConAvion(email, () =>
+      enviarCorreo({
+        to: email,
+        subject: "Contacto · Empresas Fica",
+        body,
+      }),
+    );
   } catch (error) {
     toastEmailError(error instanceof Error ? error.message : String(error));
   }
@@ -259,13 +258,19 @@ async function renderClientes(state: SolicitudesState): Promise<void> {
     if (state.loading) {
       panel.innerHTML = `
         ${renderLoadingState("Cargando clientes…")}`;
+    } else if (state.error && todosLosClientes.length === 0) {
+      panel.innerHTML = htmlErrorCarga("No se pudieron cargar los clientes", state);
+    } else if (todosLosClientes.length > 0) {
+      panel.innerHTML = htmlSinResultados(
+        `Ningún cliente coincide con “${clienteSearchQuery.trim()}”.`,
+        "clientes-search",
+      );
     } else {
-      panel.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-state__icon" aria-hidden="true">${renderIcon("information", { size: 26 })}</div>
-          <h2 class="empty-state__title">Sin clientes registrados</h2>
-          <p class="empty-state__text">Los clientes aparecerán automáticamente cuando lleguen solicitudes desde la web.</p>
-        </div>`;
+      panel.innerHTML = htmlVacio({
+        titulo: "Aún no hay clientes",
+        texto: "Se agregan solos con cada cotización o solicitud, de la app o de la web.",
+        accion: { texto: "Nueva cotización", pulsa: '[data-action="nueva-cotizacion"]', primaria: true },
+      });
     }
     return;
   }
@@ -329,7 +334,7 @@ async function renderClientes(state: SolicitudesState): Promise<void> {
       const cliente = clientes.find(c => c.key === btn.dataset.clienteContactar);
       if (!cliente) return;
       const rect = btn.getBoundingClientRect();
-      openContextMenu({ x: rect.left, y: rect.bottom + 6, items: contactItems(cliente), className: "clientes-context-menu" });
+      openContextMenu({ x: rect.left, y: rect.bottom + 6, items: contactItems(cliente), anchor: btn });
     });
   });
 
@@ -399,8 +404,15 @@ async function renderClientes(state: SolicitudesState): Promise<void> {
 
       const menuItems: ContextMenuItem[] = [
         {
+          label: "Ver historial",
+          icon: "history",
+          onClick: () => {
+            if (cliente) openHistorialCliente(cliente);
+          },
+        },
+        {
           label: "Ver datos",
-          icon: "information",
+          icon: "users",
           onClick: () => {
             if (!cliente) return;
             const latest = sortNewestFirst(cliente.items, (it) => getSolicitudDate(it)?.getTime() ?? 0)[0];
@@ -419,16 +431,16 @@ async function renderClientes(state: SolicitudesState): Promise<void> {
             }).then((open) => { if (open) openHistorialCliente(cliente); });
           },
         },
-        {
-          label: "Ver historial",
-          icon: "history",
-          onClick: () => {
-            if (cliente) openHistorialCliente(cliente);
-          },
-        },
       ];
 
-      if (cliente) menuItems.push({ label: "Contactar", icon: "messageCircle", children: contactItems(cliente), disabled: !cliente.phone && !cliente.email });
+      if (cliente) {
+        menuItems.push(
+          { separator: true },
+          cliente.phone || cliente.email
+            ? { label: "Contactar", icon: "messageCircle", children: contactItems(cliente) }
+            : { label: "Contactar", icon: "messageCircle", disabled: true, detail: "Sin teléfono ni correo" },
+        );
+      }
 
       menuItems.push({ separator: true });
 
@@ -441,7 +453,7 @@ async function renderClientes(state: SolicitudesState): Promise<void> {
         },
       });
 
-      openContextMenu({ x: event.clientX, y: event.clientY, items: menuItems, className: "clientes-context-menu" });
+      openContextMenu({ x: event.clientX, y: event.clientY, items: menuItems, header: cliente ? { title: cliente.name, detail: `${cliente.total} ${cliente.total === 1 ? "solicitud" : "solicitudes"}` } : undefined, anchor: row });
     });
   });
 }
@@ -659,7 +671,7 @@ function openHistorialCliente(cliente: ClienteInfo): void {
               ${renderIcon("copy", { size: 14 })} Compartir
             </button>
             <button type="button" class="btn btn--secondary btn--sm" data-cliente-edit="${escapeHtml(String(item.id))}">
-              ${renderIcon("gear", { size: 14 })} ${esSolicitudOT(item) ? "Editar OT" : "Editar"}
+              ${renderIcon("pencil", { size: 14 })} ${esSolicitudOT(item) ? "Editar OT" : "Editar"}
             </button>
             ${puedeVolverAProduccion ? `
               <button type="button" class="btn btn--secondary btn--sm" data-cliente-produccion="${escapeHtml(String(item.id))}">

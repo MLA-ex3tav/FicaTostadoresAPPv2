@@ -1,3 +1,4 @@
+import "./catalogo-editor.css";
 import "./soporte-create.css";
 import { animateModalIn, animateModalOut } from "./motion";
 import { renderIcon } from "./icons";

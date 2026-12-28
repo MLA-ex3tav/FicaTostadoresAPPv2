@@ -204,29 +204,6 @@ export async function pingWeb(): Promise<ApiResult<null>> {
       return ok(res.status, latencyMs, null);
     }
 
-    // Si el endpoint ligero aún no está desplegado (404), se cae al anterior
-    // para no dejar la sonda rota durante el despliegue.
-    if (res.status === 404) {
-      const fallbackStarted = performance.now();
-      try {
-        const fallback = await fetchWithTimeout(
-          `${webUrl}/api/electron/solicitudes?tipo=cotizaciones`,
-          { headers: { ...authHeaders() }, cache: "no-store" },
-        );
-        const fallbackLatencyMs = Math.round(performance.now() - fallbackStarted);
-        if (fallback.ok) {
-          return ok(fallback.status, fallbackLatencyMs, null);
-        }
-        return fail(fallback.status, fallbackLatencyMs, `HTTP ${fallback.status}`);
-      } catch (fallbackError) {
-        return fail(
-          null,
-          Math.round(performance.now() - fallbackStarted),
-          `Sin respuesta (${errorMessage(fallbackError)})`,
-        );
-      }
-    }
-
     return fail(res.status, latencyMs, `HTTP ${res.status}`);
   } catch (error) {
     return fail(
@@ -367,6 +344,7 @@ export async function actualizarEstadoSolicitud(
     ok: boolean;
     id?: string;
     estado?: string;
+    folio?: string;
     folioOt?: string | null;
     version?: number;
   }>
@@ -534,13 +512,15 @@ export interface PrecioProductoRemoto {
 
 export interface PreciosCatalogoResponse {
   ok: boolean;
-  prices: Record<string, PrecioProductoRemoto>;
+  changed?: boolean;
+  version?: string;
+  prices?: Record<string, PrecioProductoRemoto>;
 }
 
 /** Precios privados del catálogo (lectura autenticada, fuera de Firestore público). */
-export async function fetchPreciosCatalogo(): Promise<
-  ApiResult<PreciosCatalogoResponse>
-> {
+export async function fetchPreciosCatalogo(
+  version?: string | null,
+): Promise<ApiResult<PreciosCatalogoResponse>> {
   const { webUrl } = getConfig();
 
   if (!webUrl) {
@@ -548,10 +528,11 @@ export async function fetchPreciosCatalogo(): Promise<
   }
 
   const started = performance.now();
+  const qs = version ? `?version=${encodeURIComponent(version)}` : "";
 
   try {
     const res = await fetchWithTimeout(
-      `${webUrl}/api/electron/productos/precios`,
+      `${webUrl}/api/electron/productos/precios${qs}`,
       {
         headers: { ...authHeaders() },
         cache: "no-store",
@@ -623,6 +604,13 @@ export async function fetchAllSolicitudes(
 }
 
 export interface RegistroOrdenTrabajoPayload {
+  /** Id de origen creado por la app (ver `crearIdOrigen`). */
+  id?: string;
+  /** Sin estado, el servidor registra una cotización pendiente. */
+  estado?: string;
+  enOT?: boolean;
+  /** OT creada directamente: usa solo su número de OT, sin gastar un número CO. */
+  sinCotizacion?: boolean;
   numeroCotizacion?: string;
   /** Folio de OT escrito a mano (formato "OT 01286"). */
   numeroOtManual?: string;

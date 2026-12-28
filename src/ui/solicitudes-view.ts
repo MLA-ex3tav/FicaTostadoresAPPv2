@@ -1,3 +1,4 @@
+import { htmlSinResultados, htmlVacio } from "./estado-vacio";
 import { renderLoadingState } from "./loading-state";
 import { openSupportContact } from "./support-contact";
 import type { SolicitudRemota } from "../lib/web-api";
@@ -8,7 +9,7 @@ import {
   subscribeSolicitudes,
   aprobarCotizacion,
   aprobarMantencion,
-  rechazarCotizacion,
+  estadoSoporte,
   eliminarSolicitudRemota,
   actualizarCotizacionRemota,
   type SolicitudesState,
@@ -17,22 +18,30 @@ import {
   obtenerCotizacionPdf,
   invalidarCotizacionPdf,
   invalidarOrdenTrabajoPdf,
-  type CotizacionPdf,
 } from "../services/cotizacion-pdf";
-import { openPdfViewer } from "./pdf-viewer";
 import { abrirPdfConMonedas, choosePdfMoneda } from "./pdf-currency";
 import { showToast } from "./toast";
+import { rechazarConDeshacer } from "./deshacer";
+import { htmlDatosDesactualizados, htmlErrorCarga } from "./error-carga";
+import {
+  enviarCorreoAprobacion,
+  enviarCorreosAprobacion,
+  nombreDocumento,
+  textoCorreoDocumento,
+  tieneCorreoValido,
+} from "./correo-aprobacion";
 import { toastEmailError, toastPdfError } from "./toast-messages";
 import { renderIcon, type IconName } from "./icons";
 import { setNavBadge } from "./sidebar";
-import { openContextMenu, type ContextMenuItem } from "./context-menu";
+import { agruparMenu, openContextMenu, type ContextMenuItem } from "./context-menu";
 import { editarFechaCreacion } from "./date-edit";
 import { attachMiddleDelete } from "./middle-delete";
-import { attachSelectableRow, setBulkActions, isViewActive, toastResumenBulk } from "./multi-select";
+import { attachSelectableRow, setBulkActions, toastResumenBulk } from "./multi-select";
 import { openNuevaCotizacion } from "./nueva-cotizacion";
 import { documentContactItems } from "./document-contact";
 import { enviarWhatsAppPdf } from "../lib/contact";
 import { getGmailEmail, enviarCorreo } from "../lib/email";
+import { enviarConAvion } from "./correo-vuelo";
 import { showConfirmDialog, showPromptDialog } from "./confirm-dialog";
 import { compartirPdf } from "./pdf-share";
 import { conLoader } from "./loader";
@@ -40,7 +49,7 @@ import { renderRowsChunked, scrollActualContenido } from "./chunk-render";
 import { openSoporteModal, formatIssueCategory } from "./soporte-modal";
 import { pageSlice, renderPagination, resetPage, setPage, PAGE_SIZE } from "./pagination";
 import { registerFocusRevealer, focusSolicitud, type VistaConFoco } from "./focus";
-import { origenLabel, origenSolicitud } from "../lib/origen-solicitud";
+import { origenLabel, origenSolicitud, tieneCotizacion } from "../lib/origen-solicitud";
 import { sortNewestFirst, parseTimestampMs } from "../lib/recency";
 import { coincideBusquedaSolicitud } from "../lib/solicitud-search";
 import { kvGet, kvSet } from "../lib/kv";
@@ -144,6 +153,7 @@ function describirOcupanteLocal(item: SolicitudRemota, excluir?: string): string
       : "otra solicitud";
   const referencias = [item.folio, item.folioOt]
     .map((value) => String(value ?? "").trim())
+    .filter((value, indice, lista) => lista.indexOf(value) === indice)
     .filter((value) => value.length > 0 && value !== excluir);
 
   return referencias.length > 0
@@ -363,27 +373,20 @@ function estadoConRevisionHtml(item: SolicitudRemota): string {
 
 function renderPanelMessage(
   containerId: string,
-  title: string,
-  text: string,
-  loading = false,
+  html: string,
 ): void {
   const el = document.getElementById(containerId);
-  if (!el) return;
+  if (el) el.innerHTML = html;
+}
 
-  if (loading) {
-    el.innerHTML = renderLoadingState(title);
-    return;
-  }
+function renderPanelError(containerId: string, title: string, state: SolicitudesState): void {
+  const el = document.getElementById(containerId);
+  if (el) el.innerHTML = htmlErrorCarga(title, state);
+}
 
-  el.innerHTML = `
-    <div class="empty-state">
-      <div class="empty-state__icon" aria-hidden="true">
-        ${renderIcon("information", { size: 26 })}
-      </div>
-      <h2 class="empty-state__title">${escapeHtml(title)}</h2>
-      <p class="empty-state__text">${escapeHtml(text)}</p>
-    </div>
-  `;
+/** Sin datos por un error no es cero: se muestra un guion. */
+function conteo(total: number, state: SolicitudesState, hayDatos: boolean): string {
+  return state.error && !hayDatos ? "—" : String(total);
 }
 
 /* ── Cotizaciones ── */
@@ -427,6 +430,61 @@ const COTIZACION_FINALIZADA = new Set([
 function esCotizacionActiva(item: SolicitudRemota): boolean {
   const estado = getEstado(item, "pendiente");
   return !COTIZACION_FINALIZADA.has(estado);
+}
+
+/** Una cotización ya aprobada no se vuelve a aprobar: solo falta crear su OT. */
+/** Submenú común de cotizaciones y mantenciones. */
+function numeroYFechaMenu(item: SolicitudRemota, tipo: "cotizacion" | "mantencion"): ContextMenuItem {
+  return {
+    label: "Número y fecha",
+    icon: "hash",
+    children: [
+      {
+        label: tipo === "mantencion" ? "Cambiar N° de mantención" : "Cambiar N° de cotización",
+        icon: "hash",
+        onClick: () => void cambiarNumeroCotizacion(item, tipo),
+      },
+      {
+        label: "Cambiar fecha de creación",
+        icon: "calendar",
+        onClick: () => void editarFechaCreacion(item),
+      },
+    ],
+  };
+}
+
+function etiquetaAprobar(estado: string): string {
+  return estado === "aprobada" ? "Pasar a OT" : "Aprobar";
+}
+
+/** Aprueba varias, avisando antes a cuántos clientes se les escribirá. */
+async function aprobarVarias(ids: string[]): Promise<void> {
+  const items = ids
+    .map((id) => lastCotizacionesState?.cotizaciones.find((item) => item.id === id))
+    .filter((item): item is SolicitudRemota => Boolean(item));
+  if (items.length === 0) return;
+
+  const conCorreo = items.filter(tieneCorreoValido).length;
+  const sinCorreo = items.length - conCorreo;
+  const una = items.length === 1;
+  const confirmado = await showConfirmDialog({
+    title: una ? "¿Aprobar la cotización?" : `¿Aprobar ${items.length} cotizaciones?`,
+    message: `${una ? "Pasará" : "Pasarán"} a Órdenes de trabajo. ${
+      conCorreo === 0
+        ? "No se enviarán correos: ningún cliente tiene uno válido."
+        : `Se enviará el PDF por correo a ${conCorreo} ${conCorreo === 1 ? "cliente" : "clientes"}${
+            sinCorreo > 0 ? `; ${sinCorreo} no ${sinCorreo === 1 ? "tiene" : "tienen"} correo válido` : ""
+          }.`
+    }`,
+    confirmText: conCorreo > 0 ? "Aprobar y enviar" : "Aprobar",
+    tone: "info",
+  });
+  if (!confirmado) return;
+
+  const resultados = await Promise.all(items.map((item) => aprobarCotizacion(String(item.id))));
+  toastResumenBulk("cotización", "cotizaciones", "aprobada", "aprobadas", resultados.map((r) => r.ok));
+  // Aunque alguna no se haya aprobado, las demás sí avisan al cliente.
+  await enviarCorreosAprobacion(items.filter((_, index) => resultados[index].ok));
 }
 
 let lastCotizacionesState: SolicitudesState | null = null;
@@ -567,14 +625,14 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
   renderStats("cotizaciones-stats", [
     {
       label: "Pendientes",
-      value: String(pendientes.length),
+      value: conteo(pendientes.length, state, items.length > 0),
       icon: "clipboardList",
       tone: "accent",
       hint: state.loading ? "Actualizando…" : undefined,
     },
-    { label: "Hoy", value: String(hoy.length), icon: "sun", tone: "info" },
-    { label: "Esta semana", value: String(semana.length), icon: "history" },
-    { label: "En OT", value: String(enOt.length), icon: "check", tone: "success" },
+    { label: "Hoy", value: conteo(hoy.length, state, items.length > 0), icon: "sun", tone: "info" },
+    { label: "Esta semana", value: conteo(semana.length, state, items.length > 0), icon: "history" },
+    { label: "En OT", value: conteo(enOt.length, state, state.cotizaciones.length > 0), icon: "check", tone: "success" },
   ]);
 
   setNavBadge("cotizaciones", pendientes.length);
@@ -584,23 +642,20 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
 
   if (items.length === 0) {
     if (state.error) {
-      renderPanelMessage(
-        "cotizaciones-list",
-        "No se pudieron cargar las cotizaciones",
-        `${state.error} · Revisa la sección Conexiones.`,
-      );
+      renderPanelError("cotizaciones-list", "No se pudieron cargar las cotizaciones", state);
     } else if (state.loading) {
       renderPanelMessage(
         "cotizaciones-list",
-        "Cargando cotizaciones…",
-        "",
-        true,
+        renderLoadingState("Cargando cotizaciones…"),
       );
     } else {
       renderPanelMessage(
         "cotizaciones-list",
-        "Sin cotizaciones activas",
-        "Las cotizaciones aprobadas o terminadas pasan a OT o al Historial.",
+        htmlVacio({
+          titulo: "Sin cotizaciones activas",
+          texto: "Las aprobadas pasan a OT y las terminadas, al Historial.",
+          accion: { texto: "Nueva cotización", pulsa: '[data-action="nueva-cotizacion"]', primaria: true },
+        }),
       );
     }
     aplicarBusquedaCotizaciones();
@@ -610,9 +665,23 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
   if (filteredItems.length === 0) {
     renderPanelMessage(
       "cotizaciones-list",
-      "Sin resultados",
-      `No se encontraron cotizaciones para "${cotizacionesSearchQuery.trim()}".`,
+      cotizacionesSearchQuery.trim()
+        ? htmlSinResultados(
+            `Ninguna cotización coincide con “${cotizacionesSearchQuery.trim()}”.`,
+            "cotizaciones-search",
+          )
+        : `<div data-sin-origen>${htmlVacio({
+            titulo: cotizacionesOrigen === "web" ? "Sin cotizaciones de la web" : "Sin cotizaciones de la app",
+            texto: "Hay otras con distinto origen.",
+            accion: { texto: "Ver todas", pulsa: "" },
+          })}</div>`,
     );
+    document.querySelector("[data-sin-origen] button")?.addEventListener("click", () => {
+      const origen = document.getElementById("cotizaciones-origen") as HTMLSelectElement | null;
+      if (!origen) return;
+      origen.value = "all";
+      origen.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     aplicarBusquedaCotizaciones();
     return;
   }
@@ -622,7 +691,10 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
   const rows = pageItems.map((item) => {
       const cliente = escapeHtml(item.clientName ?? "Sin nombre");
       const contacto = escapeHtml(item.clientPhone ?? item.clientEmail ?? "—");
-      const folio = String(item.folio ?? item.id ?? "").replace(/\D/g, "");
+      // Una OT sin cotización devuelta aquí sin conexión aún no tiene número CO.
+      const folio = tieneCotizacion(item)
+        ? String(item.folio ?? item.id ?? "").replace(/\D/g, "")
+        : "";
       const numero = folio ? `CO ${folio}` : "CO -";
       const origen = origenSolicitud(item);
       const estado = getEstado(item, "pendiente");
@@ -632,7 +704,7 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
       const acciones = esEditable
         ? `<div class="action-cell">
             <button class="btn btn--sm decision-btn decision-btn--approve" type="button" data-action="aprobar" data-id="${escapeHtml(item.id)}">
-              ${renderIcon("check", { size: 14 })} Aprobar
+              ${renderIcon("check", { size: 14 })} ${etiquetaAprobar(estado)}
             </button>
             <button class="btn btn--sm decision-btn decision-btn--reject" type="button" data-action="rechazar" data-id="${escapeHtml(item.id)}">
               ${renderIcon("close", { size: 14 })} Rechazar
@@ -647,7 +719,7 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
       return `<tr data-id="${escapeHtml(item.id)}">
         <td class="cell-client"><strong class="cell-client__name">${cliente}</strong>${esNueva ? ` <span class="status-text status-text--new">Nueva</span>` : ""} <span class="cell-origen cell-origen--${origen}">${origenLabel(origen)}</span><br><span class="cell-muted cell-client__muted">${escapeHtml(numero)} · ${contacto}</span>${modInfo}</td>
         <td>${escapeHtml(resumirProductos(item))}</td>
-        <td>${formatFecha(getSolicitudDate(item))}</td>
+        <td class="cell-fecha">${formatFecha(getSolicitudDate(item))}</td>
         <td><span data-revision-visual>${estadoConRevisionHtml(item)}</span>${item.necesitaModificacion ? ` <span class="status-text status-text--error" style="margin-left:4px;" title="Modificación requerida">⚠️ Modificar</span>` : ""}</td>
         <td>${acciones}</td>
       </tr>`;
@@ -658,6 +730,7 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
 
   const scrollTop = scrollActualContenido();
   panel.innerHTML = `
+    ${htmlDatosDesactualizados(state)}
     <div class="data-table-wrap">
       <table class="data-table">
         <thead><tr><th>Cliente</th><th>Productos</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead>
@@ -665,7 +738,6 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
       </table>
     </div>
     <div class="pagination-anchor" data-cotizaciones-pager></div>
-    ${state.error ? `<div class="conn-updated">Última actualización con errores: ${escapeHtml(state.error)}</div>` : ""}
   `;
 
   const tbody = panel.querySelector<HTMLTableSectionElement>("tbody");
@@ -735,83 +807,8 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
       return;
     }
 
-    const monedaPdf = await choosePdfMoneda(item);
-    if (!monedaPdf) {
-      showToast({
-        title: "Cotización aprobada",
-        message:
-          "No se generó el PDF ni se envió el correo porque cerraste el selector de moneda. Puedes generar el PDF desde la fila de la cotización.",
-        tone: "info",
-        icon: "information",
-        durationMs: 9000,
-      });
-      return;
-    }
-
-    let pdf: CotizacionPdf;
-    try {
-      // Reutiliza el PDF cacheado si la cotización no cambió (evita regenerar
-      // y congelar la UI justo antes del envío).
-      ({ pdf } = await obtenerCotizacionPdf(item, monedaPdf));
-    } catch (error) {
-      console.error("No se pudo generar el PDF de la cotización aprobada", error);
-      showToast({
-        title: "Cotización aprobada",
-        message: "La cotización fue aprobada, pero no se pudo generar el PDF automáticamente.",
-        tone: "warning",
-        durationMs: 9000,
-      });
-      return;
-    }
-
-    const verPdf = {
-      label: "Ver PDF",
-      primary: true,
-      onClick: () => openPdfViewer(pdf, { onEdit: () => openNuevaCotizacion(item) }),
-    };
-
-    const email = String(item.clientEmail ?? "").trim();
-    if (!email) {
-      showToast({
-        title: "Cotización aprobada",
-        message:
-          "No hay correo registrado para este cliente, así que no se envió aviso. El PDF está disponible.",
-        tone: "success",
-        icon: "check",
-        durationMs: 9000,
-        actions: [verPdf],
-      });
-      return;
-    }
-
     // Al aprobar, se envía automáticamente el correo con la cotización adjunta.
-    try {
-      const firma = `\n\nSaludos,\nEmpresas Fica\n${await getGmailEmail()}`;
-      await enviarCorreo({
-        to: email,
-        subject: `Cotización aprobada ${pdf.fileName} · Empresas Fica`,
-        body: `Hola ${item.clientName ?? ""},\n\nTe adjuntamos la cotización aprobada ${pdf.fileName}.${firma}`,
-        pdf,
-      });
-      showToast({
-        title: "Cotización aprobada y enviada",
-        message: `Se envió a ${email}.`,
-        tone: "success",
-        icon: "check",
-        durationMs: 8000,
-        actions: [verPdf],
-      });
-    } catch (error) {
-      showToast({
-        title: "Cotización aprobada, correo no enviado",
-        message: `${
-          error instanceof Error ? error.message : String(error)
-        }. El PDF está disponible para compartirlo manualmente.`,
-        tone: "warning",
-        durationMs: 10000,
-        actions: [verPdf],
-      });
-    }
+    await enviarCorreoAprobacion(item);
   };
 
   const rechazar = async (id: string): Promise<void> => {
@@ -819,20 +816,7 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
 
     if (item) marcarVista(item);
 
-    const result = await rechazarCotizacion(id);
-    if (!result.ok) {
-      showToast({
-        title: "Error al rechazar",
-        message: result.error ?? "No se pudo rechazar la cotización.",
-        tone: "error",
-      });
-    } else {
-      showToast({
-        title: "Cotización Rechazada",
-        message: "La solicitud fue marcada como rechazada.",
-        tone: "info",
-      });
-    }
+    if (item) await rechazarConDeshacer([item]);
   };
 
   panel.querySelectorAll<HTMLButtonElement>('[data-action="aprobar"]').forEach((btn) => {
@@ -840,13 +824,14 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
       const id = btn.dataset.id;
       if (!id) return;
 
+      const original = btn.innerHTML;
       btn.disabled = true;
       btn.textContent = "Aprobando…";
       try {
         await aprobar(id);
       } finally {
         btn.disabled = false;
-        btn.innerHTML = `${renderIcon("check", { size: 14 })} Aprobar`;
+        btn.innerHTML = original;
       }
     });
   });
@@ -908,14 +893,14 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
       const estado = getEstado(item, "pendiente");
       const esEditable = !["aprobada_ot", "rechazada", "completada"].includes(estado);
 
-      const menuItems: ContextMenuItem[] = [{
+      const principales: ContextMenuItem[] = [{
         label: "Ver PDF",
         icon: "fileText",
         onClick: () => void abrirPdf(id),
       }];
 
       if (isTauriDev()) {
-        menuItems.push({
+        principales.push({
           label: "Regenerar PDF",
           icon: "refresh",
           onClick: () => {
@@ -927,35 +912,25 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
       }
 
       if (esEditable) {
-        menuItems.push({
+        principales.push({
           label: "Editar cotización",
-          icon: "fileText",
+          icon: "pencil",
           onClick: () => openNuevaCotizacion(item),
         });
       }
 
-      menuItems.push({
-        label: "Cambiar N° de cotización",
-        icon: "fileText",
-        onClick: () => void cambiarNumeroCotizacion(item),
-      });
-
-      menuItems.push({
-        label: "Cambiar fecha de creación",
-        icon: "history",
-        onClick: () => void editarFechaCreacion(item),
-      });
-
-      menuItems.push(...documentContactItems(item, "Cotización Tostadores FICA"));
+      const decision: ContextMenuItem[] = [];
+      const compartir: ContextMenuItem[] = [];
+      const attachments: { email?: ContextMenuItem; whatsapp?: ContextMenuItem } = {};
 
       if (esEditable) {
-        menuItems.push({
-          label: "Aprobar",
+        decision.push({
+          label: etiquetaAprobar(estado),
           success: true,
           icon: "check",
           onClick: () => void aprobar(id),
         });
-        menuItems.push({
+        decision.push({
           label: "Rechazar",
           danger: true,
           icon: "close",
@@ -965,9 +940,9 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
 
       // El envío directo con PDF adjunto requiere una cotización aprobada.
       if (estado === "aprobada_ot") {
-        menuItems.push({
+        compartir.push({
           label: "Compartir PDF",
-          icon: "fileText",
+          icon: "send",
           onClick: () => {
             void (async () => {
               const monedaPdf = await choosePdfMoneda(item);
@@ -980,38 +955,32 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
           },
         });
         if (item.clientEmail) {
-          menuItems.push({
-            label: "Enviar PDF por correo",
+          attachments.email = {
+            label: "Enviar la cotización por correo",
             icon: "fileText",
             onClick: () => {
               void (async () => {
                 const monedaPdf = await choosePdfMoneda(item);
                 if (!monedaPdf) return;
-                const { pdf } = await obtenerCotizacionPdf(item, monedaPdf);
-                const firma = `\n\nSaludos,\nEmpresas Fica\n${await getGmailEmail()}`;
-                await enviarCorreo({
-                  to: String(item.clientEmail),
-                  subject: `Cotización ${pdf.fileName} · Empresas Fica`,
-                  body: `Hola ${item.clientName ?? ""},\n\nTe adjuntamos la cotización ${pdf.fileName}.${firma}`,
-                  pdf,
-                });
-                showToast({
-                  title: "Correo enviado",
-                  message: `La cotización se envió a ${item.clientEmail}.`,
-                  tone: "success",
-                  icon: "check",
+                await enviarConAvion(String(item.clientEmail), async () => {
+                  const { pdf } = await obtenerCotizacionPdf(item, monedaPdf);
+                  await enviarCorreo({
+                    to: String(item.clientEmail),
+                    ...textoCorreoDocumento(item, "cotización", pdf.fileName, await getGmailEmail()),
+                    pdf,
+                  });
                 });
               })().catch((error) => {
                 toastEmailError(error instanceof Error ? error.message : String(error));
               });
             },
-          });
+          };
         }
 
         if (item.clientPhone) {
-          menuItems.push({
-            label: "Enviar por WhatsApp",
-            icon: "heartPulse",
+          attachments.whatsapp = {
+            label: "Enviar la cotización por WhatsApp",
+            icon: "fileText",
             onClick: () => {
               void (async () => {
                 const monedaPdf = await choosePdfMoneda(item);
@@ -1020,7 +989,7 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
                 await enviarWhatsAppPdf(
                   String(item.clientPhone),
                   pdf,
-                  `Hola ${item.clientName ?? ""}, te comparto la cotización ${pdf.fileName}.`,
+                  `Hola ${item.clientName ?? ""}, te comparto la cotización ${nombreDocumento(pdf.fileName)}.`,
                 );
                 showToast({
                   title: "PDF listo para compartir",
@@ -1033,56 +1002,66 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
                 toastPdfError();
               });
             },
-          });
+          };
         }
       }
 
-      menuItems.push({ separator: true });
+      const menuItems = agruparMenu(
+        principales,
+        decision,
+        [
+          ...documentContactItems(item, "Cotización Tostadores FICA", attachments),
+          ...compartir,
+          numeroYFechaMenu(item, "cotizacion"),
+        ],
+        [{
+          label: "Eliminar cotización",
+          icon: "trash",
+          danger: true,
+          onClick: () =>
+            void confirmarYEliminar(id, `la cotización de ${item.clientName ?? "este cliente"}.`),
+        }],
+      );
 
-      menuItems.push({
-        label: "Eliminar cotización",
-        icon: "close",
-        danger: true,
-        onClick: () =>
-          void confirmarYEliminar(id, `la cotización de ${item.clientName ?? "este cliente"}.`),
+      openContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        header: { title: String(item.clientName ?? "").trim() || "Sin nombre", detail: String(item.folio ?? "") },
+        anchor: row,
+        items: menuItems,
       });
-
-      openContextMenu({ x: event.clientX, y: event.clientY, items: menuItems });
     });
   });
 
-  if (isViewActive("cotizaciones")) {
-    setBulkActions("cotizaciones", [
-      {
-        label: "Aprobar todas",
-        primary: true,
-        onClick: (rows) => {
-          const ids = rows
-            .map((row) => row.dataset.id)
-            .filter((id): id is string => Boolean(id));
-          if (ids.length === 0) return;
-          void Promise.all(ids.map((id) => aprobarCotizacion(id).then((r) => r.ok))).then(
-            (results) =>
-              toastResumenBulk("cotización", "cotizaciones", "aprobada", "aprobadas", results),
-          );
-        },
+  // Se registran siempre: la lista suele cargarse antes de abrir la sección.
+  setBulkActions("cotizaciones", [
+    {
+      label: "Aprobar todas",
+      primary: true,
+      onClick: (rows) => {
+        const ids = rows
+          .map((row) => row.dataset.id)
+          .filter((id): id is string => Boolean(id));
+        if (ids.length === 0) return;
+        void aprobarVarias(ids);
       },
-      {
-        label: "Rechazar todas",
-        danger: true,
-        onClick: (rows) => {
-          const ids = rows
-            .map((row) => row.dataset.id)
-            .filter((id): id is string => Boolean(id));
-          if (ids.length === 0) return;
-          void Promise.all(ids.map((id) => rechazarCotizacion(id).then((r) => r.ok))).then(
-            (results) =>
-              toastResumenBulk("cotización", "cotizaciones", "rechazada", "rechazadas", results),
-          );
-        },
+    },
+    {
+      label: "Rechazar todas",
+      danger: true,
+      onClick: (rows) => {
+        const ids = rows
+          .map((row) => row.dataset.id)
+          .filter((id): id is string => Boolean(id));
+        if (ids.length === 0) return;
+        void rechazarConDeshacer(
+          ids
+            .map((id) => state.cotizaciones.find((item) => item.id === id))
+            .filter((item): item is SolicitudRemota => Boolean(item)),
+        );
       },
-    ]);
-  }
+    },
+  ]);
 }
 
 /* ── Soporte técnico ── */
@@ -1137,7 +1116,7 @@ function renderCotizacionesMantencion(state: SolicitudesState): void {
       return `<tr data-mantencion-id="${escapeHtml(item.id)}">
         <td class="cell-client"><strong>${escapeHtml(numero)}</strong> <span class="cell-origen cell-origen--${origen}">${origenLabel(origen)}</span><br><span class="cell-muted cell-client__muted">${escapeHtml(item.clientName ?? "Sin nombre")}</span></td>
         <td>${escapeHtml(resumirProductos(item))}</td>
-        <td>${formatFecha(getSolicitudDate(item))}</td>
+        <td class="cell-fecha">${formatFecha(getSolicitudDate(item))}</td>
         <td>${estadoTexto(item, "pendiente")}</td>
         <td>${acciones}</td>
       </tr>`;
@@ -1170,6 +1149,8 @@ function renderCotizacionesMantencion(state: SolicitudesState): void {
       openContextMenu({
         x: event.clientX,
         y: event.clientY,
+        header: { title: String(item.clientName ?? "").trim() || "Sin nombre", detail: String(item.folio ?? "") },
+        anchor: row,
         items: [
           {
             label: "Ver PDF",
@@ -1189,37 +1170,10 @@ function renderCotizacionesMantencion(state: SolicitudesState): void {
             : []),
           {
             label: "Editar cotización",
-            icon: "fileText",
+            icon: "pencil",
             onClick: () => openNuevaCotizacion(item),
           },
-          {
-            label: "Cambiar N° de mantención",
-            icon: "fileText",
-            onClick: () => void cambiarNumeroCotizacion(item, "mantencion"),
-          },
-          {
-            label: "Cambiar fecha de creación",
-            icon: "history",
-            onClick: () => void editarFechaCreacion(item),
-          },
-          {
-            label: "Compartir PDF",
-            icon: "send",
-            onClick: () => {
-              void (async () => {
-                const monedaPdf = await choosePdfMoneda(item);
-                if (!monedaPdf) return;
-                const { pdf } = await obtenerCotizacionPdf(item, monedaPdf);
-                await compartirPdf(item, pdf);
-              })().catch(() =>
-                showToast({
-                  title: "Error al compartir",
-                  message: "No se pudo abrir el panel de compartir.",
-                  tone: "error",
-                }),
-              );
-            },
-          },
+          { separator: true },
           {
             label: "Aprobar",
             success: true,
@@ -1248,21 +1202,34 @@ function renderCotizacionesMantencion(state: SolicitudesState): void {
             danger: true,
             icon: "close",
             onClick: () => {
-              void rechazarCotizacion(String(item.id)).then((result) => {
-                if (!result.ok) {
-                  showToast({
-                    title: "Error al rechazar",
-                    message: result.error ?? "No se pudo rechazar la cotización.",
-                    tone: "error",
-                  });
-                }
-              });
+              void rechazarConDeshacer([item]);
             },
           },
           { separator: true },
+          ...documentContactItems(item, "Cotización de mantención Tostadores FICA"),
+          {
+            label: "Compartir PDF",
+            icon: "send",
+            onClick: () => {
+              void (async () => {
+                const monedaPdf = await choosePdfMoneda(item);
+                if (!monedaPdf) return;
+                const { pdf } = await obtenerCotizacionPdf(item, monedaPdf);
+                await compartirPdf(item, pdf);
+              })().catch(() =>
+                showToast({
+                  title: "Error al compartir",
+                  message: "No se pudo abrir el panel de compartir.",
+                  tone: "error",
+                }),
+              );
+            },
+          },
+          numeroYFechaMenu(item, "mantencion"),
+          { separator: true },
           {
             label: "Eliminar cotización",
-            icon: "close",
+            icon: "trash",
             danger: true,
             onClick: () =>
               void confirmarYEliminar(
@@ -1280,39 +1247,31 @@ function renderCotizacionesMantencion(state: SolicitudesState): void {
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       const id = button.dataset.mantencionId ?? "";
-      const accion = button.dataset.mantencionAction;
       if (!id) return;
 
       button.disabled = true;
-      const ejecutar =
-        accion === "rechazar" ? rechazarCotizacion(id) : aprobarMantencion(id);
+      if (button.dataset.mantencionAction === "rechazar") {
+        const item = items.find((entry) => entry.id === id);
+        if (item) void rechazarConDeshacer([item]).finally(() => { button.disabled = false; });
+        return;
+      }
 
-      void ejecutar.then((result) => {
+      void aprobarMantencion(id).then((result) => {
         if (!result.ok) {
           button.disabled = false;
           showToast({
-            title: accion === "rechazar" ? "Error al rechazar" : "Error al aprobar",
-            message:
-              result.error ??
-              (accion === "rechazar"
-                ? "No se pudo rechazar la cotización."
-                : "No se pudo aprobar la mantención."),
+            title: "Error al aprobar",
+            message: result.error ?? "No se pudo aprobar la mantención.",
             tone: "error",
           });
           return;
         }
 
         showToast({
-          title:
-            accion === "rechazar"
-              ? "Cotización Rechazada"
-              : "Cotización Aprobada",
-          message:
-            accion === "rechazar"
-              ? "La cotización de mantención fue marcada como rechazada."
-              : "La mantención quedó aprobada y sigue en Soporte técnico.",
-          tone: accion === "rechazar" ? "info" : "success",
-          ...(accion === "rechazar" ? {} : { icon: "check" as const }),
+          title: "Mantención aprobada",
+          message: "Quedó aprobada y sigue en Soporte técnico.",
+          tone: "success",
+          icon: "check",
         });
       });
     });
@@ -1338,45 +1297,38 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
   const count = document.getElementById("soporte-count");
   if (count) count.textContent = String(items.length);
 
-  const abiertas = items.filter(
-    (item) => getEstado(item, "abierta") === "abierta",
-  );
-  const enCurso = items.filter(
-    (item) => getEstado(item, "") === "en_curso",
-  );
+  const abiertas = items.filter((item) => estadoSoporte(item) === "abierta");
+  const enCurso = items.filter((item) => estadoSoporte(item) === "en_curso");
   const resueltas = items.filter((item) =>
-    ["resuelta", "cerrada"].includes(getEstado(item, "")),
+    ["resuelta", "cerrada"].includes(estadoSoporte(item)),
   );
   const esteMes = items.filter((item) => isThisMonth(getSolicitudDate(item)));
 
   renderStats("soporte-stats", [
-    { label: "Abiertas", value: String(abiertas.length), icon: "clipboardList", tone: "warning" },
-    { label: "En curso", value: String(enCurso.length), icon: "play", tone: "info" },
-    { label: "Resueltas", value: String(resueltas.length), icon: "check", tone: "success" },
-    { label: "Este mes", value: String(esteMes.length), icon: "history" },
+    { label: "Abiertas", value: conteo(abiertas.length, state, items.length > 0), icon: "clipboardList", tone: "warning" },
+    { label: "En curso", value: conteo(enCurso.length, state, items.length > 0), icon: "play", tone: "info" },
+    { label: "Resueltas", value: conteo(resueltas.length, state, items.length > 0), icon: "check", tone: "success" },
+    { label: "Este mes", value: conteo(esteMes.length, state, items.length > 0), icon: "history" },
   ]);
 
   setNavBadge("soporte", abiertas.length);
 
   if (items.length === 0) {
     if (state.error) {
-      renderPanelMessage(
-        "soporte-list",
-        "No se pudieron cargar las solicitudes",
-        `${state.error} · Revisa la sección Conexiones.`,
-      );
+      renderPanelError("soporte-list", "No se pudieron cargar las solicitudes", state);
     } else if (state.loading) {
       renderPanelMessage(
         "soporte-list",
-        "Cargando solicitudes…",
-        "",
-        true,
+        renderLoadingState("Cargando solicitudes…"),
       );
     } else {
       renderPanelMessage(
         "soporte-list",
-        "Sin solicitudes de soporte",
-        "Cuando llegue una solicitud de servicio técnico aparecerá aquí.",
+        htmlVacio({
+          titulo: "Sin solicitudes de soporte",
+          texto: "Las que lleguen desde la web aparecen aquí. También puedes cotizar una mantención.",
+          accion: { texto: "Cotizar mantención", pulsa: '[data-action="nueva-cotizacion-mantencion"]', primaria: true },
+        }),
       );
     }
     const content = document.querySelector<HTMLElement>(".content");
@@ -1393,7 +1345,7 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
       const categoria = item.issueCategory
         ? escapeHtml(formatIssueCategory(item.issueCategory))
         : "—";
-      const estadoActual = getEstado(item, "abierta");
+      const estadoActual = estadoSoporte(item);
       const accionesEstado =
         estadoActual === "abierta"
           ? `<button class="btn btn--sm decision-btn decision-btn--approve" type="button" data-soporte-action="en_curso" data-id="${escapeHtml(item.id)}">${renderIcon("headphones", { size: 13 })} Atender</button>
@@ -1401,7 +1353,7 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
           : estadoActual === "en_curso"
             ? `<button class="btn btn--sm decision-btn decision-btn--approve" type="button" data-soporte-action="resuelta" data-id="${escapeHtml(item.id)}">${renderIcon("check", { size: 13 })} Resolver</button>`
             : "";
-      const acciones = `<div class="cliente-actions">
+      const acciones = `<div class="cliente-actions action-cell">
         ${accionesEstado}
         <button type="button" class="cliente-contact" data-support-contactar="${escapeHtml(item.id)}" aria-haspopup="menu" ${!String(item.clientPhone ?? "").replace(/\D/g, "") && !String(item.clientEmail ?? "").trim() ? 'disabled title="Sin teléfono ni correo"' : ''}>
           ${renderIcon("messageCircle", { size: 16 })}<span>Contactar</span>${renderIcon("angleRight", { size: 12, className: "cliente-contact__chevron" })}
@@ -1412,8 +1364,8 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
         <td class="cell-client"><strong class="cell-client__name">${cliente}</strong><br><span class="cell-muted cell-client__muted">${contacto}</span>${origenSoporte(item)}</td>
         <td>${equipo}</td>
         <td>${categoria}</td>
-        <td>${formatFecha(getSolicitudDate(item))}</td>
-        <td>${estadoTexto(item, "abierta")}</td>
+        <td class="cell-fecha">${formatFecha(getSolicitudDate(item))}</td>
+        <td>${estadoTexto({ ...item, estado: estadoActual }, "abierta")}</td>
         <td>${acciones}</td>
       </tr>`;
     });
@@ -1422,6 +1374,7 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
   if (!panel) return;
 
   panel.innerHTML = `
+    ${htmlDatosDesactualizados(state)}
     <div class="data-table-wrap">
       <table class="data-table">
         <thead><tr><th>Cliente</th><th>Equipo</th><th>Categoría</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead>
@@ -1486,7 +1439,7 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
       openContextMenu({
         x: rect.left,
         y: rect.bottom + 6,
-        className: "clientes-context-menu",
+        anchor: btn,
         items: [
           {
             label: "WhatsApp",
@@ -1569,21 +1522,21 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
       event.preventDefault();
       event.stopPropagation();
 
-      const estado = getEstado(item, "abierta");
-      const menuItems: ContextMenuItem[] = [
+      const estado = estadoSoporte(item);
+      const principales: ContextMenuItem[] = [
         {
-          label: "Ver detalle de ticket",
-          icon: "fileText",
+          label: "Ver ticket",
+          icon: "eye",
           onClick: () => openSoporteModal(item),
         },
       ];
 
       const tieneTelefono = Boolean(String(item.clientPhone ?? "").replace(/\D/g, ""));
       const tieneCorreo = Boolean(String(item.clientEmail ?? "").trim());
-      menuItems.push({
+      const contacto: ContextMenuItem = {
         label: "Contactar",
         icon: "messageCircle",
-        disabled: !tieneTelefono && !tieneCorreo,
+        ...(!tieneTelefono && !tieneCorreo ? { disabled: true, detail: "Sin teléfono ni correo" } : {}),
         children: [
           {
             label: "WhatsApp",
@@ -1606,11 +1559,11 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
             },
           },
         ],
-      });
+      };
 
       const estadoItems: ContextMenuItem[] = [];
 
-      if (estado === "abierta" || estado === "pendiente") {
+      if (estado === "abierta") {
         estadoItems.push({
           label: "Marcar como en curso",
           icon: "play",
@@ -1621,7 +1574,7 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
           icon: "check",
           onClick: () => void cambiarEstado(id, "resuelta"),
         });
-      } else if (estado === "en_curso" || estado === "en_revision") {
+      } else if (estado === "en_curso") {
         estadoItems.push({
           label: "Marcar como resuelta",
           icon: "check",
@@ -1635,65 +1588,67 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
         });
       }
 
-      if (estadoItems.length > 0) {
-        menuItems.push({ separator: true }, ...estadoItems);
-      }
+      const menuItems = agruparMenu(
+        principales,
+        estadoItems,
+        [
+          contacto,
+          {
+            label: "Cambiar fecha de creación",
+            icon: "calendar",
+            onClick: () => void editarFechaCreacion(item),
+          },
+        ],
+        [{
+          label: "Eliminar ticket",
+          icon: "trash",
+          danger: true,
+          onClick: () =>
+            void confirmarYEliminar(id, `el ticket de soporte de ${item.clientName ?? "este cliente"}.`),
+        }],
+      );
 
-      menuItems.push({ separator: true });
-
-      menuItems.push({
-        label: "Cambiar fecha de creación",
-        icon: "history",
-        onClick: () => void editarFechaCreacion(item),
+      openContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        header: { title: String(item.clientName ?? "").trim() || "Sin nombre", detail: String(item.equipmentModel ?? "") },
+        anchor: row,
+        items: menuItems,
       });
-
-      menuItems.push({ separator: true });
-
-      menuItems.push({
-        label: "Eliminar solicitud",
-        icon: "close",
-        danger: true,
-        onClick: () =>
-          void confirmarYEliminar(id, `el ticket de soporte de ${item.clientName ?? "este cliente"}.`),
-      });
-
-      openContextMenu({ x: event.clientX, y: event.clientY, items: menuItems });
     });
   });
 
-  if (isViewActive("soporte")) {
-    setBulkActions("soporte", [
-      {
-        label: "Marcar en curso",
-        onClick: (rows) => {
-          const ids = rows
-            .map((row) => row.dataset.id)
-            .filter((id): id is string => Boolean(id));
-          if (ids.length === 0) return;
-          void Promise.all(
-            ids.map((id) => avanzarEstadoSolicitud(id, "en_curso").then((r) => r.ok)),
-          ).then((results) => {
-            toastResumenBulk("ticket", "tickets", "marcado en curso", "marcados en curso", results);
-          });
-        },
+  setBulkActions("soporte", [
+    {
+      label: "Marcar en curso",
+      onClick: (rows) => {
+        const ids = rows
+          .map((row) => row.dataset.id)
+          .filter((id): id is string => Boolean(id));
+        if (ids.length === 0) return;
+        void Promise.all(
+          ids.map((id) => avanzarEstadoSolicitud(id, "en_curso").then((r) => r.ok)),
+        ).then((results) => {
+          toastResumenBulk("ticket", "tickets", "marcado en curso", "marcados en curso", results);
+        });
       },
-      {
-        label: "Marcar resueltas",
-        primary: true,
-        onClick: (rows) => {
-          const ids = rows
-            .map((row) => row.dataset.id)
-            .filter((id): id is string => Boolean(id));
-          if (ids.length === 0) return;
-          void Promise.all(
-            ids.map((id) => avanzarEstadoSolicitud(id, "resuelta").then((r) => r.ok)),
-          ).then((results) => {
-            toastResumenBulk("ticket", "tickets", "resuelto", "resueltos", results);
-          });
-        },
+    },
+    {
+      label: "Marcar resueltas",
+      primary: true,
+      onClick: (rows) => {
+        const ids = rows
+          .map((row) => row.dataset.id)
+          .filter((id): id is string => Boolean(id));
+        if (ids.length === 0) return;
+        void Promise.all(
+          ids.map((id) => avanzarEstadoSolicitud(id, "resuelta").then((r) => r.ok)),
+        ).then((results) => {
+          toastResumenBulk("ticket", "tickets", "resuelto", "resueltos", results);
+        });
       },
-    ]);
-  }
+    },
+  ]);
 }
 
 /* ── Init ── */

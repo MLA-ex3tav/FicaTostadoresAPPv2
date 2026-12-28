@@ -5,6 +5,7 @@
  */
 
 import { animate } from "motion";
+import { formatIsoDate, toIsoDate } from "../lib/document-date";
 
 const MONTH_NAMES = [
   "Enero",
@@ -57,8 +58,9 @@ function formatDateString(year: number, month: number, day: number): string {
 }
 
 function parseDateString(str: string): { year: number; month: number; day: number } | null {
-  if (!str || !/^\d{4}-\d{2}-\d{2}$/.test(str)) return null;
-  const parts = str.split("-").map(Number);
+  const iso = str ? toIsoDate(str) : "";
+  if (!iso) return null;
+  const parts = iso.split("-").map(Number);
   if (parts.length !== 3 || isNaN(parts[0]) || isNaN(parts[1]) || isNaN(parts[2])) return null;
   return { year: parts[0], month: parts[1] - 1, day: parts[2] };
 }
@@ -333,7 +335,8 @@ export function openDatePicker(input: HTMLInputElement): void {
   }
 
   function setDateAndClose(val: string): void {
-    input.value = val;
+    // Los campos propios muestran DD-MM-AAAA; los nativos exigen ISO.
+    input.value = input.type === "date" ? val : formatIsoDate(val);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
     closeDatePicker();

@@ -35,6 +35,33 @@ pub fn full_backup_save(app: AppHandle, state: State<'_, Store>, payload: Value)
     write_backup(&base, &conn, payload)
 }
 
+/// Respaldos locales que se conservan; al superarlos se eliminan los más antiguos.
+const MAX_LOCAL_BACKUPS: usize = 30;
+
+/// Fecha (segundos) de una carpeta `local-<segundos>-<uuid>`. Cualquier otro
+/// nombre (nube, incompletos o carpetas del usuario) devuelve None y no se toca.
+fn local_backup_time(name: &str) -> Option<u64> {
+    let (secs, id) = name.strip_prefix("local-")?.split_once('-')?;
+    uuid::Uuid::parse_str(id).ok()?;
+    secs.parse().ok()
+}
+
+fn prune_local_backups(root: &Path) -> std::io::Result<()> {
+    let mut backups = Vec::new();
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() { continue; }
+        if let Some(time) = entry.file_name().to_str().and_then(local_backup_time) {
+            backups.push((time, entry.path()));
+        }
+    }
+    backups.sort_by(|a, b| b.cmp(a));
+    for (_, path) in backups.into_iter().skip(MAX_LOCAL_BACKUPS) {
+        std::fs::remove_dir_all(path)?;
+    }
+    Ok(())
+}
+
 fn write_backup(base: &Path, conn: &Connection, mut payload: Value) -> Result<i64, String> {
     let root = base.join("backups");
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
@@ -78,6 +105,10 @@ fn write_backup(base: &Path, conn: &Connection, mut payload: Value) -> Result<i6
     std::fs::rename(&staging, &target).map_err(|e| e.to_string())?;
     db_kv_set(&conn, "pc_master_last_backup_at", &now.to_string())?;
     db_kv_set(&conn, "full_backup_total", &total.to_string())?;
+    // La copia nueva ya está completa: si la limpieza falla se reintenta en la próxima.
+    if let Err(error) = prune_local_backups(&root) {
+        eprintln!("[respaldo] no se pudieron eliminar copias antiguas: {error}");
+    }
     Ok(now)
 }
 
@@ -106,6 +137,24 @@ mod tests {
         assert!(folder.join("manifest.json").exists());
         drop(backup); drop(conn);
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn keeps_the_last_30_local_backups_and_nothing_else_is_deleted() {
+        let (root, conn) = setup();
+        let backups = root.join("backups");
+        let named = |prefix: &str, secs: u64| backups.join(format!("{prefix}-{secs}-{}", uuid::Uuid::new_v4()));
+        let old: Vec<_> = (1..=35).map(|secs| named("local", secs)).collect();
+        let others = [named("cloud", 1), backups.join("local-1-mi-copia"), backups.join("Notas"), backups.join(".local-1-incompleto")];
+        for folder in old.iter().chain(&others) { std::fs::create_dir_all(folder.join("OT")).unwrap(); }
+        let mut data = payload();
+        data["source"] = json!("local");
+        write_backup(&root, &conn, data).unwrap();
+        // Quedan la copia nueva y las 29 más recientes de las anteriores.
+        assert!(old[..6].iter().all(|folder| !folder.exists()));
+        assert!(old[6..].iter().all(|folder| folder.exists()));
+        assert!(others.iter().all(|folder| folder.exists()));
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 30 + others.len());
+        drop(conn); std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn failed_copy_never_publishes_a_complete_folder_or_timestamp() {

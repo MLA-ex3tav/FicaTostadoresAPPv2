@@ -103,9 +103,12 @@ export function onHeartbeatResult(listener: HeartbeatListener): () => void {
 export function startHeartbeat(): void {
   stopHeartbeat();
   void tick();
-  timer = window.setInterval(() => void tick(), HEARTBEAT_INTERVAL_MS);
+  timer = window.setInterval(() => {
+    if (document.visibilityState === "hidden") return;
+    void tick();
+  }, HEARTBEAT_INTERVAL_MS);
   unsubscribeNetwork = onNetworkChange((networkState) => {
-    if (networkState === "online") {
+    if (networkState === "online" && document.visibilityState !== "hidden") {
       void tick();
     }
   });

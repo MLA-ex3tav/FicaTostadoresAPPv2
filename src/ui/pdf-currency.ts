@@ -1,12 +1,11 @@
-import { animate } from "motion";
+import { animateModalIn, animateModalOut } from "./motion";
 import {
   findProducto,
   getCatalogo,
-  getPrecioUsdLocal,
   getPrecioUsdVariacion,
   loadCatalogo,
 } from "../services/catalog";
-import { parseNumber } from "../lib/number";
+import { precioGuardado } from "../lib/precio-linea";
 import { renderIcon } from "./icons";
 import { openPdfViewer, type PdfViewerOptions } from "./pdf-viewer";
 import { trapFocus } from "./focus-trap";
@@ -19,14 +18,14 @@ interface DocumentoConProductos {
   [key: string]: unknown;
 }
 
-function precioUsdLinea(item: unknown): number {
+function precioUsdLinea(item: unknown, monedaDocumento: unknown): number {
   const record = item && typeof item === "object" ? item as Record<string, unknown> : {};
   const product = findProducto(record.productId, record.name);
   const variacionId = typeof record.variacionId === "string" ? record.variacionId : undefined;
-  if (product) {
-    return variacionId ? getPrecioUsdVariacion(product, variacionId) : getPrecioUsdLocal(product);
-  }
-  return parseNumber(record.unitPriceUsd ?? record.priceUsd ?? record.precioUsd, 0);
+  return (
+    precioGuardado(record, monedaDocumento, "USD") ??
+    getPrecioUsdVariacion(product, variacionId)
+  );
 }
 
 /** Indica si todos los productos del documento tienen precio en USD. */
@@ -40,7 +39,7 @@ export async function documentoAdmiteUsd(item?: DocumentoConProductos): Promise<
       /* se resuelve con el precio USD guardado en la línea */
     }
   }
-  return products.every((product) => precioUsdLinea(product) > 0);
+  return products.every((product) => precioUsdLinea(product, item?.moneda) > 0);
 }
 
 /**
@@ -81,12 +80,17 @@ export async function choosePdfMoneda(
   item?: DocumentoConProductos,
 ): Promise<PdfMoneda | null> {
   if (item && !(await documentoAdmiteUsd(item))) return "CLP";
+  return elegirMonedaExportacion("PDF");
+}
+
+export function elegirMonedaExportacion(formato: "PNG" | "PDF"): Promise<PdfMoneda | null> {
+  const titulo = `Moneda del ${formato}`;
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
     overlay.className = "confirm-dialog confirm-dialog--compact";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", "Moneda del PDF");
+    overlay.setAttribute("aria-label", titulo);
 
     overlay.innerHTML = `
       <div class="confirm-dialog__panel confirm-dialog__panel--info">
@@ -94,8 +98,10 @@ export async function choosePdfMoneda(
           ${renderIcon("fileText", { size: 24 })}
         </div>
         <div class="confirm-dialog__content">
-          <h3 class="confirm-dialog__title">Moneda del PDF</h3>
-          <p class="confirm-dialog__message">¿En qué moneda quieres generar este documento?</p>
+          <h3 class="confirm-dialog__title">${titulo}</h3>
+          <p class="confirm-dialog__message">${formato === "PNG"
+            ? "¿En qué moneda quieres mostrar los precios del catálogo?"
+            : "¿En qué moneda quieres generar este documento?"}</p>
         </div>
         <div class="confirm-dialog__actions">
           <button type="button" class="btn btn--secondary" data-pdf-clp>CLP</button>
@@ -107,6 +113,7 @@ export async function choosePdfMoneda(
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         close(null);
       }
     };
@@ -116,17 +123,12 @@ export async function choosePdfMoneda(
     const close = (result: PdfMoneda | null): void => {
       if (resolved) return;
       resolved = true;
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
       releaseTrap?.();
-      const panel = overlay.querySelector<HTMLElement>(".confirm-dialog__panel");
-      if (panel) {
-        animate(panel, { opacity: 0, scale: 0.96 }, { duration: 0.14 });
-      }
-      animate(overlay, { opacity: 0 }, { duration: 0.14 });
-      setTimeout(() => {
+      void animateModalOut(overlay, ".confirm-dialog__panel").then(() => {
         overlay.remove();
         resolve(result);
-      }, 150);
+      });
     };
 
     overlay.querySelector("[data-pdf-clp]")?.addEventListener("click", () => close("CLP"));
@@ -140,9 +142,10 @@ export async function choosePdfMoneda(
       if (event.target === overlay && pressOnBackdrop) close(null);
     });
 
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
 
     document.body.appendChild(overlay);
+    animateModalIn(overlay, ".confirm-dialog__panel");
     releaseTrap = trapFocus(overlay);
     requestAnimationFrame(() => {
       overlay.querySelector<HTMLButtonElement>("[data-pdf-clp]")?.focus();

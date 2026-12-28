@@ -191,10 +191,10 @@ export async function hydrateSolicitudesSnapshot(): Promise<boolean> {
   const vigente = isSnapshotFresh(syncedAt);
 
   state.cotizaciones = dedupeSolicitudes(snapshot.cotizaciones).filter(
-    (item) => !isPendingDeleteAny([item.id, item.docId, item.folio]),
+    (item) => !isPendingDeleteAny([item.id, item.docId, item.folio, item.clienteAppId]),
   );
   state.soporte = dedupeSolicitudes(snapshot.soporte).filter(
-    (item) => !isPendingDeleteAny([item.id, item.docId, item.folio]),
+    (item) => !isPendingDeleteAny([item.id, item.docId, item.folio, item.clienteAppId]),
   );
   if (vigente) {
     if (snapshot.version !== null) knownVersion = snapshot.version;
@@ -209,12 +209,12 @@ export async function hydrateSolicitudesSnapshot(): Promise<boolean> {
 
 function formatFolioManualLocal(
   value: unknown,
-  prefix: "CO" | "OT",
+  prefix: "CO" | "CM" | "OT",
   padLength: number,
 ): string | null {
   const digits = String(value ?? "")
     .trim()
-    .replace(/^(?:CO|CT|OT)[\s-]*/i, "")
+    .replace(/^(?:CO|CM|CT|OT)[\s-]*/i, "")
     .trim();
   if (!/^\d{1,9}$/.test(digits)) return null;
   const numero = Number(digits);
@@ -224,22 +224,26 @@ function formatFolioManualLocal(
 
 /** Aplica un parche a una solicitud ya cargada en memoria (vista optimista). */
 function applyLocalSolicitudPatch(id: string, campos: Partial<SolicitudRemota>): void {
-  const extra: Partial<SolicitudRemota> = {};
   const rec = campos as Record<string, unknown>;
-  if (!campos.folio && rec.numeroCotizacion) {
-    const folio = formatFolioManualLocal(rec.numeroCotizacion, "CO", 5);
-    if (folio) extra.folio = folio;
-  }
-  if (!campos.folioOt && rec.numeroOtManual) {
-    const folioOt = formatFolioManualLocal(rec.numeroOtManual, "OT", 4);
-    if (folioOt) {
-      extra.folioOt = folioOt;
-      extra.folioOtManual = true;
-    }
-  }
   for (const list of [state.cotizaciones, state.soporte]) {
     const item = list.find((entry) => entry.id === id);
     if (item) {
+      const extra: Partial<SolicitudRemota> = {};
+      if (!campos.folio && rec.numeroCotizacion) {
+        const prefix =
+          campos.esMantenimiento === true || item.esMantenimiento === true
+            ? "CM"
+            : "CO";
+        const folio = formatFolioManualLocal(rec.numeroCotizacion, prefix, 5);
+        if (folio) extra.folio = folio;
+      }
+      if (!campos.folioOt && rec.numeroOtManual) {
+        const folioOt = formatFolioManualLocal(rec.numeroOtManual, "OT", 4);
+        if (folioOt) {
+          extra.folioOt = folioOt;
+          extra.folioOtManual = true;
+        }
+      }
       const previo = { ...item };
       Object.assign(item, campos, extra);
       registrarCambios([previo], [item], {
@@ -260,8 +264,12 @@ function applyLocalSolicitudEstado(
   id: string,
   estado: string,
   folioOt?: string | null,
+  folio?: string | null,
 ): void {
   const patch: Partial<SolicitudRemota> = { estado };
+
+  // Una OT creada sin cotización recibe su número CO al volver a Cotizaciones.
+  if (folio) patch.folio = folio;
 
   if (folioOt) {
     patch.folioOt = folioOt;
@@ -331,9 +339,12 @@ export function upsertLocalSolicitud(item: SolicitudRemota): void {
     (entry) => entry.id === enriched.id,
   );
   const merged = existente ? { ...existente, ...enriched } : enriched;
+  // Las cotizaciones de mantención viven en solicitudes_cotizacion (state.cotizaciones),
+  // aunque luego se muestren en la subpestaña de Soporte técnico.
   const esSoporte =
-    merged.esMantenimiento === true ||
-    ESTADOS_SOPORTE.has(String(merged.estado ?? ""));
+    merged.esMantenimiento !== true &&
+    (state.soporte.some((entry) => entry.id === merged.id) ||
+      ESTADOS_SOPORTE.has(String(merged.estado ?? "")));
 
   registrarCambios(existente ? [existente] : [], [merged], {
     origen: esSoporte ? "soporte" : "cotizaciones",
@@ -422,7 +433,7 @@ function dedupeSolicitudes(items: SolicitudRemota[]): SolicitudRemota[] {
 function normalizarLista(items: SolicitudRemota[]): SolicitudRemota[] {
   const seen = new Map<string, SolicitudRemota>();
   for (const item of items) {
-    if (isPendingDeleteAny([item.id, item.docId, item.folio])) continue;
+    if (isPendingDeleteAny([item.id, item.docId, item.folio, item.clienteAppId])) continue;
     if (!seen.has(item.id)) {
       seen.set(item.id, enriquecerSolicitud(item));
     }
@@ -457,7 +468,7 @@ export function mergeDeltaList(
   const byId = new Map<string, SolicitudRemota>();
 
   for (const item of current) {
-    if (isPendingDeleteAny([item.id, item.docId, item.folio])) continue;
+    if (isPendingDeleteAny([item.id, item.docId, item.folio, item.clienteAppId])) continue;
     if (!fueEliminada(item, eliminadas)) {
       byId.set(item.id, item);
     }
@@ -469,7 +480,7 @@ export function mergeDeltaList(
   for (const item of changed) {
     // Una eliminación local aún sin enviar gana: el documento sigue en el
     // servidor y llegaría en el delta, pero el usuario ya lo borró.
-    if (isPendingDeleteAny([item.id, item.docId, item.folio])) continue;
+    if (isPendingDeleteAny([item.id, item.docId, item.folio, item.clienteAppId])) continue;
     // Compatibilidad: si una versión anterior insertó la fila con el folio como
     // id (respuesta sin `docId`), se retira para no mostrar el documento dos veces.
     const folio = String(item.folio ?? "");
@@ -504,6 +515,10 @@ function preservarPendientesSync(
     ids.add(item.id);
     const folio = String(item.folio ?? "").trim();
     if (folio) ids.add(folio);
+    // El servidor le asigna un folio nuevo y conserva aquí el id de la app.
+    if (typeof item.clienteAppId === "string" && item.clienteAppId) {
+      ids.add(item.clienteAppId);
+    }
   }
 
   const pendientes = local.filter(
@@ -556,6 +571,23 @@ let knownVersion: number | null = null;
 let knownSince: number | null = null;
 /** Última vez que el estado local quedó al día (fetch o escritura propia). */
 let lastStateTouchedAt = 0;
+
+/**
+ * Si una mutación propia devolvió la versión consecutiva exacta (`knownVersion + 1`),
+ * avanzamos el cursor para evitar una lectura delta redundante en el siguiente poll.
+ * Si saltó más de 1, otro dispositivo escribió antes y conviene traer ese delta.
+ */
+export function advanceKnownVersionIfSequential(version: unknown): void {
+  if (
+    typeof version === "number" &&
+    Number.isFinite(version) &&
+    knownVersion !== null &&
+    version === knownVersion + 1
+  ) {
+    knownVersion = version;
+    touchLocalState();
+  }
+}
 
 export interface RefreshOptions {
   /** Refresco de fondo (no altera el estado de `loading`/`refreshing` de la UI). */
@@ -834,9 +866,16 @@ export function stopSolicitudesPolling(): void {
 
 const ESTADOS_CERRADOS = new Set([
   "en_cotizacion",
+  "aprobada",
   "aprobada_ot",
   "rechazada",
   "completada",
+  "en_curso",
+  "resuelta",
+  "cerrada",
+  "en_produccion",
+  "terminada",
+  "entregada",
 ]);
 
 export function isSolicitudPendiente(item: SolicitudRemota): boolean {
@@ -847,6 +886,16 @@ export function isSolicitudPendiente(item: SolicitudRemota): boolean {
   }
 
   return !ESTADOS_CERRADOS.has(estado);
+}
+
+/**
+ * Estado de un ticket de soporte. Todo lo que no esté en curso ni cerrado
+ * cuenta como abierto, para que ningún ticket quede sin contar ni atender.
+ */
+export function estadoSoporte(item: SolicitudRemota): string {
+  const estado = typeof item.estado === "string" ? item.estado.trim() : "";
+  if (estado === "en_revision") return "en_curso";
+  return ESTADOS_SOPORTE.has(estado) ? estado : "abierta";
 }
 
 /** Encola una mutación cuando no hay conexión (se reenvía al reconectar). */
@@ -866,6 +915,7 @@ export async function aprobarCotizacion(
   }
 
   if (result.ok) {
+    advanceKnownVersionIfSequential(result.data?.version);
     applyLocalSolicitudEstado(id, "aprobada_ot", result.data?.folioOt ?? null);
     return { ok: true, error: null };
   }
@@ -889,6 +939,7 @@ export async function aprobarMantencion(
   }
 
   if (result.ok) {
+    advanceKnownVersionIfSequential(result.data?.version);
     applyLocalSolicitudEstado(id, "aprobada");
     return { ok: true, error: null };
   }
@@ -908,6 +959,7 @@ export async function rechazarCotizacion(
   }
 
   if (result.ok) {
+    advanceKnownVersionIfSequential(result.data?.version);
     applyLocalSolicitudEstado(id, "rechazada");
     return { ok: true, error: null };
   }
@@ -933,7 +985,13 @@ export async function avanzarEstadoSolicitud(
   }
 
   if (result.ok) {
-    applyLocalSolicitudEstado(id, estado, result.data?.folioOt ?? null);
+    advanceKnownVersionIfSequential(result.data?.version);
+    applyLocalSolicitudEstado(
+      id,
+      estado,
+      result.data?.folioOt ?? null,
+      result.data?.folio ?? null,
+    );
     return { ok: true, error: null, queued: false };
   }
 
@@ -1005,6 +1063,7 @@ export async function actualizarCotizacionRemota(
   }
 
   if (result.ok) {
+    advanceKnownVersionIfSequential(result.data?.version);
     const serverFolios: Partial<SolicitudRemota> = {
       ...(result.data?.folio ? { folio: result.data.folio } : {}),
       ...(result.data?.folioOt ? { folioOt: result.data.folioOt } : {}),
@@ -1050,6 +1109,7 @@ export async function eliminarSolicitudRemota(
     }
 
     if (result.ok) {
+      advanceKnownVersionIfSequential(result.data?.version);
       unmarkPendingDelete(id);
       removeLocalSolicitud(id);
       return { ok: true, error: null, queued: false };
@@ -1097,6 +1157,7 @@ export async function marcarModificacionOt(
   }
 
   if (result.ok) {
+    advanceKnownVersionIfSequential(result.data?.version);
     const serverFolios: Partial<SolicitudRemota> = {
       ...(result.data?.folio ? { folio: result.data.folio } : {}),
       ...(result.data?.folioOt ? { folioOt: result.data.folioOt } : {}),

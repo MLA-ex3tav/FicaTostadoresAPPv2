@@ -1,3 +1,5 @@
+import { transitionSelect } from "./select-motion";
+
 export interface SelectFieldOption {
   value: string;
   label: string;
@@ -115,19 +117,23 @@ export function createSelectField(config: SelectFieldConfig): SelectField {
   }
 
   function close(): void {
+    if (!state.open) return;
+    transitionSelect(menu, false);
     state.open = false;
     root.classList.remove("is-open");
     trigger.setAttribute("aria-expanded", "false");
   }
 
   function toggle(): void {
-    state.open = !state.open;
+    if (state.open) return close();
+    state.open = true;
     root.classList.toggle("is-open", state.open);
     trigger.setAttribute("aria-expanded", String(state.open));
     if (state.open) {
       const rect = trigger.getBoundingClientRect();
       const isNearRightEdge = rect.left + 240 > window.innerWidth;
       menu.classList.toggle("is-align-right", isNearRightEdge);
+      transitionSelect(menu, true);
     }
   }
 

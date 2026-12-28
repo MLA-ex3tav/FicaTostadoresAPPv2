@@ -1,8 +1,11 @@
 import { renderIcon, type IconName } from "./icons";
 import { animate } from "motion";
+import { prefiereMenosMovimiento } from "./motion";
+import { normalizeText } from "../lib/normalize-text";
 
 export interface ContextMenuItem {
   label?: string;
+  detail?: string;
   icon?: IconName;
   danger?: boolean;
   success?: boolean;
@@ -15,10 +18,27 @@ export interface ContextMenuItem {
 }
 
 interface OpenMenuOptions {
-  className?: string;
   x: number;
   y: number;
   items: ContextMenuItem[];
+  /** Sobre qué actúa el menú (cliente y folio, producto…). */
+  header?: { title: string; detail?: string };
+  /** Fila o botón que abrió el menú: queda marcado mientras está abierto. */
+  anchor?: HTMLElement | null;
+}
+
+/** Une grupos de acciones con separadores, sin dejar líneas sobrantes. */
+export function agruparMenu(...grupos: ContextMenuItem[][]): ContextMenuItem[] {
+  return grupos
+    .filter((grupo) => grupo.length > 0)
+    .flatMap((grupo, index) => (index > 0 ? [{ separator: true }, ...grupo] : grupo));
+}
+
+function escapar(texto: string): string {
+  return texto
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/"/g, "&quot;");
 }
 
 type MenuElement = HTMLElement & {
@@ -40,6 +60,10 @@ const ROOT_LEAVE_DELAY_MS = 240;
 const SUBMENU_MARGIN = 8;
 
 let menuEl: MenuElement | null = null;
+/** Botón cuyo menú se acaba de cerrar con su propio clic: no debe reabrirse. */
+let anclaCerrada: { el: HTMLElement; at: number } | null = null;
+/** Control de cada submenú para manejarlo también con el teclado. */
+const submenus = new WeakMap<HTMLElement, { open: () => void; close: () => void }>();
 let activeSubmenu: ActiveSubmenu | null = null;
 
 function pointInTriangle(point: Point, a: Point, b: Point, c: Point): boolean {
@@ -112,6 +136,11 @@ function renderMenuItems(
       }
 
       const itemId = `${prefix}-${index}`;
+      const title = escapar(item.label ?? "");
+      const detail = item.detail ? escapar(item.detail) : "";
+      const label = detail
+        ? `<span class="context-menu__label context-menu__label--detailed" title="${detail}">${title}<span class="context-menu__detail">${detail}</span></span>`
+        : `<span class="context-menu__label">${title}</span>`;
       const hasChildren = Array.isArray(item.children) && item.children.length > 0;
 
       if (hasChildren) {
@@ -130,7 +159,7 @@ function renderMenuItems(
                   ? `<span class="context-menu__icon" aria-hidden="true">${renderIcon(item.icon, { size: 16 })}</span>`
                   : ""
               }
-              <span class="context-menu__label">${String(item.label ?? "").replace(/</g, "&lt;")}</span>
+              ${label}
               <span class="context-menu__arrow" aria-hidden="true">${renderIcon("angleRight", { size: 14 })}</span>
             </button>
             <div class="context-menu context-menu__submenu" role="menu">
@@ -156,7 +185,7 @@ function renderMenuItems(
               ? `<span class="context-menu__icon" aria-hidden="true">${renderIcon(item.icon, { size: 16 })}</span>`
               : ""
           }
-          <span class="context-menu__label">${String(item.label ?? "").replace(/</g, "&lt;")}</span>
+          ${label}
         </button>`;
     })
     .join("");
@@ -263,7 +292,7 @@ function setupSubmenu(
     }, delay);
   };
 
-  const openSubmenu = (): void => {
+  const openSubmenu = (conTeclado = false): void => {
     cancelClose();
     if (open) return;
 
@@ -273,7 +302,7 @@ function setupSubmenu(
       // salió del triángulo seguro del anterior.
       const esAnidado = activeSubmenu.submenu.contains(wrap);
       if (!esAnidado) {
-        if (activeSubmenu.isPointerInCorridor(lastPointer)) return;
+        if (!conTeclado && activeSubmenu.isPointerInCorridor(lastPointer)) return;
         activeSubmenu.close();
       }
     }
@@ -332,21 +361,12 @@ function setupSubmenu(
     "click",
     (event) => {
       event.stopPropagation();
-      if (!open) openSubmenu();
+      if (!open) openSubmenu(true);
     },
     { signal },
   );
 
-  wrap.addEventListener("focusin", openSubmenu, { signal });
-  wrap.addEventListener(
-    "focusout",
-    (event) => {
-      const next = event.relatedTarget;
-      if (next instanceof Node && wrap.contains(next)) return;
-      scheduleClose(140);
-    },
-    { signal },
-  );
+  submenus.set(wrap, { open: () => openSubmenu(true), close: closeSubmenu });
 
   window.addEventListener("pointermove", onPointerMove, { passive: true, signal });
 
@@ -358,13 +378,21 @@ function setupSubmenu(
 
 /**
  * Abre un menú contextual personalizado en la posición del puntero.
- * Cierra con click fuera, Escape, resize o scroll fuera del menú.
+ * Cierra con clic fuera, Escape, Tab, rueda del mouse, resize o al salir de la
+ * ventana. Con teclado: flechas, Inicio/Fin, Enter y la inicial de la opción.
  */
 export function openContextMenu(options: OpenMenuOptions): void {
   closeContextMenu();
 
-  const { x, y, items } = options;
+  const { x, y, items, header } = options;
+  const anchor = options.anchor ?? null;
   const openedAt = performance.now();
+  const reciente = anclaCerrada;
+  anclaCerrada = null;
+  // Segundo clic en el mismo botón: solo cierra.
+  if (reciente && reciente.el === anchor && openedAt - reciente.at < 400) return;
+
+  const focoPrevio = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const controller = new AbortController();
   const disposers: Array<() => void> = [];
   let rootLeaveTimer: number | undefined;
@@ -377,12 +405,20 @@ export function openContextMenu(options: OpenMenuOptions): void {
   };
 
   const el = document.createElement("div");
-  el.className = `context-menu ${options.className ?? ""}`;
+  el.className = "context-menu";
+  el.tabIndex = -1;
   el.setAttribute("role", "menu");
-  el.setAttribute("aria-label", "Acciones");
+  el.setAttribute("aria-label", header ? `Acciones de ${header.title}` : "Acciones");
 
   const callbacks = new Map<string, () => void>();
-  el.innerHTML = renderMenuItems(items, callbacks);
+  el.innerHTML = `${
+    header
+      ? `<div class="context-menu__header" role="presentation">
+          <span class="context-menu__header-title" title="${escapar(header.title)}">${escapar(header.title)}</span>
+          ${header.detail ? `<span class="context-menu__detail">${escapar(header.detail)}</span>` : ""}
+        </div>`
+      : ""
+  }${renderMenuItems(items, callbacks)}`;
 
   // Evita que el menú nativo del navegador/WebView2 se abra sobre el nuestro.
   el.addEventListener(
@@ -451,8 +487,29 @@ export function openContextMenu(options: OpenMenuOptions): void {
     { signal: controller.signal },
   );
 
+  // Un solo resaltado: el foco sigue al puntero, igual que con las flechas.
+  el.addEventListener(
+    "pointerover",
+    (event) => {
+      if (event.pointerType === "touch") return;
+      (event.target as HTMLElement)
+        .closest<HTMLButtonElement>(".context-menu__item:not(:disabled)")
+        ?.focus({ preventScroll: true });
+    },
+    { signal: controller.signal },
+  );
+  el.addEventListener(
+    "pointerleave",
+    (event) => {
+      if (event.pointerType !== "touch") el.focus({ preventScroll: true });
+    },
+    { signal: controller.signal },
+  );
+
   document.body.appendChild(el);
   menuEl = el as MenuElement;
+  anchor?.classList.add("is-context-open");
+  if (anchor instanceof HTMLButtonElement) anchor.setAttribute("aria-expanded", "true");
 
   // Registro sincrónico del cierre por clic fuera. La guarda temporal ignora
   // el pointerdown del propio gesto que abre el menú (muy común en
@@ -462,11 +519,77 @@ export function openContextMenu(options: OpenMenuOptions): void {
     // El botón derecho del mismo gesto no debe cerrar el menú recién abierto.
     if (performance.now() - openedAt < 500 && event.button === 2) return;
     if (!(event.target instanceof Node) || !el.contains(event.target)) {
+      if (anchor instanceof HTMLButtonElement && anchor.contains(event.target as Node)) {
+        anclaCerrada = { el: anchor, at: performance.now() };
+      }
       closeContextMenu();
     }
   };
+  // En captura: mientras el menú está abierto, el teclado es suyo y no llega
+  // a la ventana de atrás (Escape no debe cerrar también el editor).
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") closeContextMenu();
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!["Enter", " "].includes(event.key)) event.preventDefault();
+    event.stopImmediatePropagation();
+
+    const foco = document.activeElement as HTMLElement | null;
+    const enMenu = foco && el.contains(foco) ? foco : null;
+    const lista = enMenu?.closest<HTMLElement>(".context-menu") ?? el;
+    const wrapPadre = lista === el ? null : lista.closest<HTMLElement>(".context-menu__item-wrap");
+    const opciones = [
+      ...lista.querySelectorAll<HTMLButtonElement>(
+        ":scope > .context-menu__item:not(:disabled), :scope > .context-menu__item-wrap > .context-menu__item:not(:disabled)",
+      ),
+    ];
+    const actual = opciones.indexOf(enMenu as HTMLButtonElement);
+    const enfocar = (index: number): void => {
+      if (opciones.length === 0) return;
+      if (activeSubmenu?.wrap.parentElement === lista) activeSubmenu.close();
+      opciones[(index + opciones.length) % opciones.length].focus({ preventScroll: true });
+    };
+    const volverAlPadre = (): void => {
+      if (!wrapPadre) return;
+      wrapPadre.querySelector<HTMLButtonElement>(":scope > .context-menu__item")?.focus({ preventScroll: true });
+      submenus.get(wrapPadre)?.close();
+    };
+    const abrirSubmenu = (): boolean => {
+      const wrap = opciones[actual]?.closest<HTMLElement>(".context-menu__item-wrap");
+      if (!wrap || wrap.parentElement !== lista) return false;
+      submenus.get(wrap)?.open();
+      wrap
+        .querySelector<HTMLButtonElement>(":scope > .context-menu__submenu .context-menu__item:not(:disabled)")
+        ?.focus({ preventScroll: true });
+      return true;
+    };
+
+    switch (event.key) {
+      case "ArrowDown": enfocar(actual + 1); break;
+      case "ArrowUp": enfocar(actual < 0 ? -1 : actual - 1); break;
+      case "Home": enfocar(0); break;
+      case "End": enfocar(-1); break;
+      case "ArrowRight": abrirSubmenu(); break;
+      case "ArrowLeft": volverAlPadre(); break;
+      case "Escape":
+        if (wrapPadre) volverAlPadre();
+        else closeContextMenu();
+        break;
+      case "Tab": closeContextMenu(); break;
+      case "Enter":
+      case " ":
+        // Sobre una acción, el propio botón dispara su clic.
+        if (actual < 0 || abrirSubmenu()) event.preventDefault();
+        break;
+      default: {
+        if (event.key.length !== 1) break;
+        const inicial = normalizeText(event.key);
+        const orden = opciones.map((_, i) => (actual + 1 + i) % opciones.length);
+        const destino = orden.find((i) => normalizeText(opciones[i].innerText.trim()).startsWith(inicial));
+        if (destino !== undefined) enfocar(destino);
+      }
+    }
+  };
+  const onWheel = (event: WheelEvent): void => {
+    if (!(event.target instanceof Node) || !el.contains(event.target)) closeContextMenu();
   };
   const onResize = (): void => closeContextMenu();
 
@@ -474,37 +597,40 @@ export function openContextMenu(options: OpenMenuOptions): void {
     cancelRootLeave();
     controller.abort();
     disposers.forEach((dispose) => dispose());
+    anchor?.classList.remove("is-context-open");
+    if (anchor instanceof HTMLButtonElement) anchor.setAttribute("aria-expanded", "false");
+    if (el.contains(document.activeElement)) focoPrevio?.focus({ preventScroll: true });
   };
 
   window.addEventListener("pointerdown", onPointerDown, { signal: controller.signal });
-  window.addEventListener("keydown", onKeyDown, { signal: controller.signal });
+  window.addEventListener("keydown", onKeyDown, { capture: true, signal: controller.signal });
   window.addEventListener("resize", onResize, { signal: controller.signal });
+  window.addEventListener("blur", onResize, { signal: controller.signal });
+  window.addEventListener("wheel", onWheel, { passive: true, signal: controller.signal });
 
-  // Posiciona dentro del viewport tras renderizar sus dimensiones.
-  requestAnimationFrame(() => {
-    // Si el menú ya se cerró (Escape/otro), no hacer nada.
-    if (menuEl !== el) return;
+  // Se abre hacia el lado donde cabe; si no cabe en ninguno, se ajusta al borde.
+  const margin = 8;
+  const { width, height } = el.getBoundingClientRect();
+  const haciaIzquierda = x + width > window.innerWidth - margin;
+  // Solo sube si cabe entero: si no, «Eliminar» quedaría justo bajo el puntero.
+  const haciaArriba = y + height > window.innerHeight - margin && y - height >= margin;
+  const base = anchor instanceof HTMLButtonElement ? anchor.getBoundingClientRect() : null;
+  const left = haciaIzquierda ? (base ? base.right : x) - width : x;
+  const top = haciaArriba ? (base ? base.top - 6 : y) - height : y;
+  const ajustar = (valor: number, largo: number, total: number): number =>
+    Math.max(margin, Math.min(valor, total - largo - margin));
 
-    const rect = el.getBoundingClientRect();
-    const margin = 8;
-    let left = x;
-    let top = y;
-
-    if (left + rect.width > window.innerWidth - margin) {
-      left = Math.max(margin, window.innerWidth - rect.width - margin);
-    }
-    if (top + rect.height > window.innerHeight - margin) {
-      top = Math.max(margin, window.innerHeight - rect.height - margin);
-    }
-
-    el.style.left = `${Math.max(margin, left)}px`;
-    el.style.top = `${Math.max(margin, top)}px`;
+  el.style.left = `${ajustar(left, width, window.innerWidth)}px`;
+  el.style.top = `${ajustar(top, height, window.innerHeight)}px`;
+  el.style.transformOrigin = `${haciaArriba ? "bottom" : "top"} ${haciaIzquierda ? "right" : "left"}`;
+  el.focus({ preventScroll: true });
+  if (!prefiereMenosMovimiento()) {
     animate(
       el,
-      { opacity: [0, 1], scale: [0.98, 1] },
-      { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
+      { opacity: [0, 1], scale: [0.97, 1] },
+      { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
     );
-  });
+  }
 }
 
 /** Hook global: cierra el menú si está abierto (útil en navegación de vista). */

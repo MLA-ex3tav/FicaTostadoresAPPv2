@@ -2,6 +2,7 @@ import {
   actualizarProductoCatalogo,
   crearProductoCatalogo,
   getCatalogo,
+  refreshCatalogoYPreciosServidor,
 } from "./catalog";
 import type { ProductoUpdateLocal } from "./catalog";
 
@@ -325,7 +326,9 @@ export async function importarProductos(
         continue;
       }
 
-      const result = await actualizarProductoCatalogo(row.id, updates);
+      const result = await actualizarProductoCatalogo(row.id, updates, {
+        skipRefresh: true,
+      });
 
       if (result.ok) {
         summary.updated += 1;
@@ -353,7 +356,9 @@ export async function importarProductos(
         campos.listPrice = row.price;
       }
 
-      const result = await crearProductoCatalogo(campos);
+      const result = await crearProductoCatalogo(campos, {
+        skipRefresh: true,
+      });
 
       if (result.ok) {
         knownIds.add(row.id);
@@ -366,6 +371,10 @@ export async function importarProductos(
         });
       }
     }
+  }
+
+  if (summary.created > 0 || summary.updated > 0) {
+    await refreshCatalogoYPreciosServidor(true);
   }
 
   return summary;

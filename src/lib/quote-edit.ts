@@ -47,8 +47,10 @@ export function storedPricesFromLine(
   line: StoredQuoteLine,
   moneda: Moneda,
 ): StoredLinePrices {
-  const clp = Number(line.unitPriceClp);
   const usd = Number(line.unitPrice);
+  // En un documento en pesos `unitPrice` ya es el precio acordado.
+  const clp =
+    moneda === "CLP" && Number.isFinite(usd) && usd > 0 ? usd : Number(line.unitPriceClp);
   const prices: StoredLinePrices = {};
 
   if (Number.isFinite(clp) && clp > 0) {

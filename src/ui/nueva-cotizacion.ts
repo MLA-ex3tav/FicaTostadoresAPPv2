@@ -1,5 +1,7 @@
+import { htmlVacio } from "./estado-vacio";
 import { renderLoadingState } from "./loading-state";
 import {
+  catalogoRecibido,
   getPrecioLocal,
   getPrecioVariacion,
   getPrecioUsdVariacion,
@@ -21,10 +23,11 @@ import {
   upsertLocalSolicitud,
 } from "../services/solicitudes";
 import { enqueueOp } from "../lib/offline-queue";
+import { crearIdOrigen } from "../lib/origen-solicitud";
 import { getNetworkState } from "../lib/network";
 import { getDraft, saveDraft, clearDraft } from "../lib/drafts";
 import { normalizeText } from "../lib/normalize-text";
-import { documentFecha, toIsoDate, todayIso } from "../lib/document-date";
+import { documentFecha, formatIsoDate, toIsoDate, todayIso } from "../lib/document-date";
 import { showToast } from "./toast";
 import { renderIcon } from "./icons";
 import { navigateTo } from "./sidebar";
@@ -60,6 +63,7 @@ import {
 } from "../lib/email-format";
 import { buscarDirecciones, normalizarConsulta, obtenerDireccionesCacheadas, type GeoResult } from "../services/geocoding";
 import { animate } from "motion";
+import { animateModalIn, animateModalOut } from "./motion";
 import { parseNumber } from "../lib/number";
 import { quoteCurrencyFromDocument, storedPricesFromLine } from "../lib/quote-edit";
 import {
@@ -177,6 +181,8 @@ let addressItems: GeoResult[] = [];
 
 /** Id de la cotización que se está editando (null = nueva). */
 let editingId: string | null = null;
+/** Id de origen de la cotización en curso; un reintento reutiliza el mismo. */
+let idOrigen = crearIdOrigen();
 let editingItem: SolicitudRemota | null = null;
 
 const ESTADOS_OT = ["aprobada_ot", "en_produccion", "terminada", "entregada"];
@@ -517,11 +523,16 @@ function stepIndicator(step: number, esMantenimiento = false): string {
     </div>`;
 }
 
-function renderStep1(state: EstadoWizard): string {
-  const c = state.cliente;
-  const esEmpresa = state.clienteTipo === "empresa";
+function campoNombre(tipo: EstadoWizard["clienteTipo"]) {
+  const esEmpresa = tipo === "empresa";
   const nombreLabel = esEmpresa ? "Razón social *" : "Nombre *";
   const nombrePlaceholder = esEmpresa ? "Ej. Fica Tostadores Ltda." : "Ej. Juan Pérez";
+  return { esEmpresa, nombreLabel, nombrePlaceholder };
+}
+
+function renderStep1(state: EstadoWizard): string {
+  const c = state.cliente;
+  const { esEmpresa, nombreLabel, nombrePlaceholder } = campoNombre(state.clienteTipo);
   return `
     <section class="cotizacion-form">
       <div class="cotizacion-form__grid">
@@ -542,8 +553,8 @@ function renderStep1(state: EstadoWizard): string {
             id="nc-fecha-emision"
             class="cotizacion-field__input fica-date-input"
             type="text"
-            value="${escapeHtml(state.fechaEmision || todayIso())}"
-            placeholder="AAAA-MM-DD"
+            value="${escapeHtml(formatIsoDate(state.fechaEmision || todayIso()))}"
+            placeholder="DD-MM-AAAA"
             data-datepicker
             data-cotizacion-fecha
             readonly
@@ -611,11 +622,11 @@ function renderCardMeta(product: ProductoCatalogo): string {
 
   const parts: string[] = [];
 
-  // La categoría es la categoría: si falta, cae al bucket "Sin categoría"
+  // La categoría es opcional: si no tiene, no se muestra nada
   // (no usamos el catálogo como si fuera categoría).
   const catRaw = product.categoria ?? product.category;
-  const categoriaTexto = formatCategoriaLabel(catRaw) || "Sin categoría";
-  if (categoriaTexto !== "—" && categoriaTexto !== "-") {
+  const categoriaTexto = formatCategoriaLabel(catRaw);
+  if (categoriaTexto && categoriaTexto !== "—" && categoriaTexto !== "-") {
     parts.push(`Categoría: ${categoriaTexto}`);
   }
 
@@ -661,19 +672,20 @@ function renderCardList(state: EstadoWizard, list: ProductoCatalogo[]): string {
     return `
       ${renderLoadingState("Cargando catálogo…", "catalog")}`;
   } else if ((state.productos ?? []).length === 0) {
-    return `
-      <div class="empty-state">
-        <div class="empty-state__icon" aria-hidden="true">${renderIcon("information", { size: 26 })}</div>
-        <h3 class="empty-state__title">Catálogo vacío</h3>
-        <p class="empty-state__text">No se encontraron productos en Firestore para cotizar.</p>
-      </div>`;
+    return catalogoRecibido()
+      ? htmlVacio({ titulo: "Aún no hay productos", texto: "Crea uno en Productos para poder cotizarlo." })
+      : htmlVacio({
+          titulo: "No se pudieron cargar los productos",
+          texto: "Revisa la conexión a internet y vuelve a abrir la cotización.",
+          icono: "alertCircle",
+        });
   } else if (list.length === 0) {
-    return `
-      <div class="empty-state">
-        <div class="empty-state__icon" aria-hidden="true">${renderIcon("search", { size: 26 })}</div>
-        <h3 class="empty-state__title">Sin resultados</h3>
-        <p class="empty-state__text">No se encontraron productos para "${escapeHtml(state.query)}".</p>
-      </div>`;
+    return htmlVacio({
+      titulo: "Sin resultados",
+      texto: `Ningún producto coincide con “${state.query.trim()}”.`,
+      icono: "search",
+      accion: { texto: "Limpiar búsqueda", pulsa: "[data-clear-cotizacion]" },
+    });
   }
 
   return `
@@ -1070,7 +1082,7 @@ function renderFooter(state: EstadoWizard): string {
     <button type="button" class="btn quote-footer-back" data-cotizacion-back ${state.generating ? "disabled" : ""}>← Atrás</button>
     <div class="quote-footer-actions">
       <button type="button" class="btn btn--primary quote-footer-save" data-cotizacion-save ${state.generating ? "disabled" : ""}>
-        ${renderIcon("check", { size: 16 })} ${state.generating ? "Procesando…" : "Guardar"}
+        ${renderIcon("check", { size: 16 })} <span data-save-label>${state.generating ? "Procesando…" : "Guardar"}</span>
       </button>
     </div>`;
 }
@@ -1352,10 +1364,14 @@ function bindCatalogo(state: EstadoWizard, scope?: HTMLElement): void {
       } else {
         if (state.esMantenimiento) {
           // Una sola máquina por cotización de mantención.
+          const anterior = Object.keys(state.seleccion)[0];
           state.seleccion = {};
           const product = state.productos?.find((p) => p.id === id);
           state.seleccion[id] = product ? defaultItemParaProducto(product) : defaultItem();
-          renderModal(state);
+          if (anterior && root.closest("[data-cotizacion-catalog]")?.querySelector(`[data-cotizacion-id="${CSS.escape(anterior)}"]`)) {
+            swapCardItem(state, anterior);
+          }
+          swapCardItem(state, id);
           return;
         }
         const product = state.productos?.find((p) => p.id === id);
@@ -1556,7 +1572,18 @@ function bindEvents(state: EstadoWizard): void {
       if (tipo !== "empresa" && tipo !== "persona") return;
       if (state.clienteTipo === tipo) return;
       state.clienteTipo = tipo;
-      renderModal(state);
+      const group = btn.closest('[role="radiogroup"]');
+      group?.querySelectorAll<HTMLButtonElement>("[data-cotizacion-tipo]").forEach(option => {
+        const active = option.dataset.cotizacionTipo === tipo;
+        option.classList.toggle("is-active", active);
+        option.setAttribute("aria-checked", String(active));
+      });
+      const { nombreLabel, nombrePlaceholder } = campoNombre(tipo);
+      const label = modal?.querySelector('label[for="nc-name"]');
+      const input = modal?.querySelector<HTMLInputElement>("#nc-name");
+      if (label) label.textContent = nombreLabel;
+      if (input) input.placeholder = nombrePlaceholder;
+      scheduleSave(state);
     });
   });
 
@@ -2067,6 +2094,13 @@ function programarBusquedaDireccion(state: EstadoWizard, input: HTMLInputElement
   }, 200);
 }
 
+function actualizarGuardado(state: EstadoWizard): void {
+  modal?.querySelectorAll<HTMLButtonElement>("[data-cotizacion-back], [data-cotizacion-save]")
+    .forEach(button => { button.disabled = state.generating; });
+  const label = modal?.querySelector("[data-save-label]");
+  if (label) label.textContent = state.generating ? "Procesando…" : "Guardar";
+}
+
 function renderModal(state: EstadoWizard): void {
   if (!modal) return;
 
@@ -2248,7 +2282,7 @@ async function generar(state: EstadoWizard, conPdf = true): Promise<void> {
   // Bloquea el autosave: al terminar se limpia el borrador y no debe recrearse.
   guardando = true;
   cancelarBorradorPendiente();
-  renderModal(state);
+  actualizarGuardado(state);
 
   try {
     const items = seleccionItems(state);
@@ -2351,7 +2385,7 @@ async function generar(state: EstadoWizard, conPdf = true): Promise<void> {
           },
         });
       } else {
-        const quoteId = `COT-${Date.now().toString().slice(-6)}`;
+        const quoteId = idOrigen;
         await enqueueOp("registrar_ot", {
           payload: {
             id: quoteId,
@@ -2373,6 +2407,7 @@ async function generar(state: EstadoWizard, conPdf = true): Promise<void> {
           createdAt: new Date().toISOString(),
           pendienteSync: true,
         } as SolicitudRemota);
+        idOrigen = crearIdOrigen();
       }
 
       if (state.moneda === "USD" && tipoCambio) {
@@ -2412,7 +2447,7 @@ async function generar(state: EstadoWizard, conPdf = true): Promise<void> {
       if (!update.ok) {
         guardando = false;
         state.generating = false;
-        renderModal(state);
+        actualizarGuardado(state);
         showToast({
           title: "Error al guardar cambios",
           message: update.error ?? "No se pudo actualizar la cotización.",
@@ -2439,7 +2474,7 @@ async function generar(state: EstadoWizard, conPdf = true): Promise<void> {
         ),
       };
     } else {
-      const quoteId = `COT-${Date.now().toString().slice(-6)}`;
+      const quoteId = idOrigen;
       // Las cotizaciones creadas desde esta app quedan pendientes en Cotizaciones.
       const payload = {
         id: quoteId,
@@ -2449,6 +2484,7 @@ async function generar(state: EstadoWizard, conPdf = true): Promise<void> {
       };
       const registro = await registrarOrdenTrabajo(payload);
       if (!registro.ok) throw new Error(registro.error ?? "No se pudo guardar la cotización.");
+      idOrigen = crearIdOrigen();
 
       const folioCreado =
         registro.data?.folio ??
@@ -2560,7 +2596,7 @@ async function generar(state: EstadoWizard, conPdf = true): Promise<void> {
     });
     guardando = false;
     state.generating = false;
-    renderModal(state);
+    actualizarGuardado(state);
   }
 }
 
@@ -2639,6 +2675,7 @@ export function openNuevaCotizacion(
   cancelarBorradorPendiente();
 
   editingId = editar?.id ?? null;
+  idOrigen = crearIdOrigen();
   editingItem = editar ?? null;
 
   const state = cleanState();
@@ -2897,11 +2934,13 @@ export function openNuevaCotizacion(
 
   document.body.classList.add("modal-open");
   document.body.appendChild(modal);
+  const openedModal = modal;
   releaseFocusTrap = trapFocus(modal);
   renderModal(state);
 
   if (!editar) {
     void getEstadoFolios().then((result) => {
+      if (modal !== openedModal) return;
       const contador = state.esMantenimiento
         ? result.data?.mantenimiento
         : result.data?.cotizacion;
@@ -2913,25 +2952,13 @@ export function openNuevaCotizacion(
     });
   }
 
-  const panel = modal.querySelector<HTMLElement>(".cotizacion-modal__panel");
-  animate(
-    modal,
-    { opacity: [0, 1] },
-    { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
-  );
-  if (panel) {
-    animate(
-      panel,
-      { opacity: [0, 1], scale: [0.98, 1] },
-      { duration: 0.26, ease: [0.16, 1, 0.3, 1] },
-    );
-  }
+  animateModalIn(modal, ".cotizacion-modal__panel");
 
   // Borrador guardado de una sesión anterior (solo cotizaciones nuevas).
   if (!editar) {
     void (async () => {
       const draft = await getDraft<BorradorCotizacion>(DRAFT_KIND);
-      if (!draft || !draft.data) return;
+      if (modal !== openedModal || !draft || !draft.data) return;
       if (Boolean(draft.data.esMantenimiento) !== state.esMantenimiento) return;
 
       const restaurar = await showConfirmDialog({
@@ -2943,17 +2970,27 @@ export function openNuevaCotizacion(
         icon: "fileText",
       });
 
+      if (modal !== openedModal) return;
       if (restaurar) {
         aplicarBorrador(state, draft.data);
+        renderModal(state);
       } else {
         void clearDraft(DRAFT_KIND);
       }
-      renderModal(state);
     })();
   }
 
+  const actualizarCatalogo = () => {
+    if (state.step === 1) return;
+    const catalog = openedModal.querySelector<HTMLElement>("[data-cotizacion-catalog]");
+    if (!catalog) return renderModal(state);
+    catalog.innerHTML = renderCatalogo(state);
+    bindCatalogo(state, catalog);
+    actualizarTotalesEnModal(state);
+  };
   void loadCatalogo()
     .then((productos) => {
+      if (modal !== openedModal) return;
       state.productos = productos;
       state.loading = false;
 
@@ -2964,13 +3001,14 @@ export function openNuevaCotizacion(
         }
       }
 
-      renderModal(state);
+      actualizarCatalogo();
     })
     .catch((error) => {
+      if (modal !== openedModal) return;
       console.error("Error al cargar el catálogo:", error);
       state.productos = [];
       state.loading = false;
-      renderModal(state);
+      actualizarCatalogo();
       showToast({
         title: "No se pudo cargar el catálogo",
         message: error instanceof Error ? error.message : String(error),
@@ -2993,20 +3031,7 @@ export function closeNuevaCotizacion(): void {
   cancelarBusquedaDireccion();
   disposeQuoteMap?.();
   disposeQuoteMap = undefined;
-  const panel = el.querySelector<HTMLElement>(".cotizacion-modal__panel");
-  if (panel) {
-    animate(
-      panel,
-      { opacity: 0, scale: 0.98 },
-      { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
-    );
-  }
-  animate(
-    el,
-    { opacity: 0 },
-    { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
-  );
-  window.setTimeout(() => {
+  void animateModalOut(el, ".cotizacion-modal__panel").then(() => {
     // Solo el modal que se está cerrando, nunca uno abierto después.
     el.remove();
     if (!modal) {
@@ -3014,7 +3039,7 @@ export function closeNuevaCotizacion(): void {
       editingItem = null;
       document.body.classList.remove("modal-open");
     }
-  }, 170);
+  });
 }
 
 export function initNuevaCotizacion(): void {

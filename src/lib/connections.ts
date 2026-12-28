@@ -112,7 +112,7 @@ export async function runConnectionChecks(
   } else {
     try {
       const snapshot = await Promise.race([
-        getDocs(query(collection(getDb(), "productos"), limit(5))),
+        getDocs(query(collection(getDb(), "productos"), limit(1))),
         new Promise<never>((_, reject) =>
           window.setTimeout(
             () => reject(new Error("Tiempo de espera agotado (12 s)")),

@@ -1,0 +1,106 @@
+/*
+ * Las ventanas que no se arman con ventana.ts (producto, precios, cotización,
+ * historiales, soporte, confirmaciones) toman aquí el mismo aspecto: título de
+ * 18 px sin ícono, sin líneas divisorias, campos de 42 px y pie a la derecha.
+ * Una ventana nueva va con abrirVentana(); no se agrega a esta lista.
+ * Quedan fuera el editor de OT (pantalla completa) y el selector de perfil.
+ */
+html body :is(
+  .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__panel,
+  .producto-historial .producto-historial__panel,
+  .cliente-historial .cliente-historial__panel,
+  .soporte-modal .soporte-modal__panel,
+  .cotizacion-modal .cotizacion-modal__panel,
+  .confirm-dialog:not(.operador-modal) .confirm-dialog__panel
+) { border: 0; border-radius: 12px; background: var(--bg-card); box-shadow: var(--shadow); }
+
+html body :is(.precio-dialog:not(.precio-dialog--fullscreen), .producto-historial, .cliente-historial, .soporte-modal, .cotizacion-modal, .confirm-dialog:not(.operador-modal)) {
+  background: rgba(0, 0, 0, .6); backdrop-filter: none;
+}
+
+/* Cabecera */
+html body :is(
+  .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__header,
+  .producto-historial .producto-historial__header,
+  .cliente-historial .cliente-historial__header,
+  .soporte-modal .soporte-modal__header,
+  .cotizacion-modal .cotizacion-modal__header
+) { align-items: flex-start; gap: 16px; padding: 20px 20px 0 24px; border: 0; background: transparent; }
+html body :is(
+  .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__icon,
+  .producto-historial .producto-historial__icon,
+  .cliente-historial .cliente-historial__icon,
+  .soporte-modal .soporte-modal__icon,
+  .cotizacion-modal .cotizacion-modal__icon,
+  .prompt-dialog .prompt-dialog__icon
+) { display: none; }
+html body :is(
+  .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__title,
+  .producto-historial .producto-historial__title,
+  .cliente-historial .cliente-historial__title,
+  .soporte-modal .soporte-modal__title,
+  .cotizacion-modal .cotizacion-modal__title,
+  .confirm-dialog:not(.operador-modal) .confirm-dialog__title
+) { margin: 0; font-family: var(--font-sans); font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -.02em; color: var(--text-primary); overflow-wrap: anywhere; }
+html body :is(
+  .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__product,
+  .producto-historial .producto-historial__subtitle,
+  .soporte-modal .soporte-modal__subtitle,
+  .cotizacion-modal .cotizacion-modal__subtitle
+) { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+
+/* Cuerpo y campos */
+html body :is(.precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__body, .soporte-modal .soporte-modal__body) { padding: 22px 24px 4px; }
+html body :is(.precio-dialog__label, .cotizacion-modal .cotizacion-field__label, .prompt-dialog__field > span) { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-secondary); }
+html body .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__input-wrap {
+  min-height: 42px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--input-bg); box-shadow: none;
+}
+html body .precio-dialog .precio-dialog__input-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-muted); }
+html body .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__input { padding-block: 9px; font-size: 15px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+html body .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__prefix { font-size: 14px; font-weight: 400; color: var(--text-muted); }
+html body .precio-editor .precio-dialog__current { padding: 0; background: none; }
+html body .precio-editor .precio-dialog__preview { padding-top: 0; font-size: 12px; }
+html body .precio-editor .chip { min-height: 32px; border: 1px solid var(--border-strong); border-radius: 8px; font-weight: 500; }
+html body .precio-editor .precio-editor__quick-label { font-size: 12px; }
+
+/* Pie */
+html body :is(
+  .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__footer,
+  .soporte-modal .soporte-modal__footer,
+  .cotizacion-modal .cotizacion-modal__footer
+) { gap: 8px; padding: 20px 24px; border: 0; background: transparent; }
+html body .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__footer { justify-content: flex-end; }
+html body .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__footer .btn { flex: none; }
+html body .precio-dialog:not(.precio-dialog--fullscreen) .editar-producto__preview { padding: 12px 24px 6px; border: 0; background: none; }
+html body :is(
+  .precio-dialog:not(.precio-dialog--fullscreen) .precio-dialog__footer .btn,
+  .soporte-modal .soporte-modal__footer .btn,
+  .cotizacion-modal .cotizacion-modal__footer .btn,
+  .confirm-dialog:not(.operador-modal) .confirm-dialog__actions .btn
+) { min-height: 36px; padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 500; box-shadow: none; }
+
+/* Confirmaciones: mismo pie que el resto, sin botones a todo el ancho. */
+html body .confirm-dialog:not(.operador-modal) .confirm-dialog__panel { max-width: 440px; padding: 22px 24px 20px; align-items: stretch; text-align: left; }
+html body .confirm-dialog:not(.operador-modal) .confirm-dialog__icon-wrap { display: none; }
+html body .confirm-dialog:not(.operador-modal) .confirm-dialog__message { font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
+html body .confirm-dialog:not(.operador-modal) .confirm-dialog__actions { justify-content: flex-end; gap: 8px; margin: 4px 0 0; padding: 0; border: 0; }
+html body .confirm-dialog:not(.operador-modal) .confirm-dialog__actions .btn { flex: none; }
+
+/* Historial de un cliente: lista con líneas, no una tarjeta por documento. */
+html body .cliente-historial .cliente-historial__header-info { gap: 3px; }
+html body .cliente-historial :is(.cliente-historial__count-pill, .cliente-historial__contact-chip) { font-size: 13px; font-weight: 400; color: var(--text-muted); }
+html body .cliente-historial .cliente-historial__contact-chip::before { content: "·"; margin-right: 14px; }
+html body .cliente-historial .cliente-historial__list { gap: 0; padding: 10px 24px 0; }
+html body .cliente-historial .cliente-historial__item { padding: 18px 0 14px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+html body .cliente-historial .cliente-historial__item + .cliente-historial__item { border-top: 1px solid var(--border-subtle); }
+html body .cliente-historial .cliente-historial__item-footer { margin-top: 4px; padding-top: 4px; border: 0; }
+html body .cliente-historial .cliente-historial__item-actions { margin: 8px 0 0 -9px; padding: 0; border: 0; }
+html body .cliente-historial .cliente-historial__tipo { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
+html body .cliente-historial .cliente-historial__item .cliente-historial__item-head { margin-bottom: 8px; padding-bottom: 0; border: 0; }
+html body .cliente-historial .cliente-historial__item[data-doc-type] :is(.cliente-historial__folio--principal, .cliente-historial__item-total) { color: var(--text-primary); font-weight: 600; }
+
+/* El naranja queda para lo que se puede pulsar. */
+html body .soporte-modal :is(.soporte-modal__card-val--highlight, .soporte-modal__cat-badge, .soporte-modal__client-item:first-child .soporte-modal__client-val) { color: var(--text-primary); font-weight: 500; }
+html body .soporte-modal .soporte-modal__message-box { border-radius: 8px; padding: 14px 16px; line-height: 1.6; }
+html body .cotizacion-modal .cotizacion-modal__steps { padding-inline: 24px; border: 0; }
+html body .cotizacion-modal .cotizacion-modal__body { padding-inline: 24px; }

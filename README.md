@@ -67,16 +67,18 @@ En **Ajustes → General → Numeración** se define desde qué número arrancan
 nuevos documentos:
 
 - Cotizaciones: `CO 03240`.
-- OT: `OT 1286`, con contador independiente.
+- OT: `OT 1286`, con contador independiente. Una OT creada con «Nueva OT» no
+  usa número de cotización; la que nace de una cotización conserva su `CO`.
 
-Solo permite avanzar y se guarda en la web, por lo que aplica también a la app
-móvil y a la web. Las cotizaciones y OT ya creadas conservan su número.
+Se puede poner cualquier número; si ya está en uso, la app avisa antes de
+guardar. El cambio se guarda en la web, por lo que aplica también a la app móvil. Las cotizaciones y OT ya creadas conservan su número.
 
 ### Respaldo automático (PC Master)
 
 En **Ajustes → Respaldos** se activa el **PC Master** de un equipo. Ese equipo
-guarda el historial cerrado en SQLite cada 15 minutos y genera una copia JSON
-externa en la carpeta `backups/` (se conservan las últimas 30).
+crea cada 15 minutos un respaldo local en la carpeta `backups/` y conserva los
+30 más recientes. Detalles en
+[docs/SINCRONIZACION-Y-RESPALDOS.md](docs/SINCRONIZACION-Y-RESPALDOS.md).
 
 La misma pantalla muestra **en qué equipo está activo PC Master**, consultando
 los heartbeats de todos los dispositivos. Si hay más de uno activo, se muestra

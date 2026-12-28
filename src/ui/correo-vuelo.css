@@ -1,0 +1,140 @@
+/* Mismo avión que MOVIL (CorreoVuelo.css). Mantener ambas copias sincronizadas. */
+/* No bloquea la app: se puede seguir usando mientras el correo sale. */
+.correo-vuelo {
+  position: fixed;
+  inset: 0;
+  z-index: 99990;
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  padding-top: 26dvh;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.correo-vuelo__escena {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  width: min(300px, calc(100vw - 48px));
+  color: var(--text-primary);
+  text-align: center;
+  animation: correo-entra 280ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.correo-vuelo__escena--enviado { animation: correo-sale 260ms ease-in 2500ms both; }
+.correo-vuelo__escena--fallido { animation: correo-sale 260ms ease-in 2300ms both; }
+
+/* Sin recuadro: solo un velo difuso para que se lea sobre la lista. */
+.correo-vuelo__escena::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -150px -120px;
+  background: radial-gradient(closest-side, var(--bg-main) 45%, transparent);
+}
+
+.correo-vuelo__pista { position: relative; display: block; width: 64px; height: 64px; margin-bottom: 14px; }
+.correo-vuelo__x, .correo-vuelo__y, .correo-vuelo__avion { display: block; }
+.correo-vuelo__avion { overflow: visible; }
+.correo-vuelo__ala { fill: #f7a56d; }
+.correo-vuelo__cuerpo { fill: #e8712a; }
+.correo-vuelo__pliegue { fill: #a84100; }
+
+.correo-vuelo__estela { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; opacity: 0; }
+
+/* Ocupa el lugar del avión cuando ya se fue. */
+.correo-vuelo__visto {
+  position: absolute;
+  inset: 12px;
+  color: var(--success);
+  animation: correo-visto 300ms cubic-bezier(.22, 1, .36, 1) 1050ms both;
+}
+
+.correo-vuelo__visto--error { color: var(--danger); animation-delay: 1000ms; }
+
+.correo-vuelo__titulo { font-size: 16px; font-weight: 600; line-height: 1.3; letter-spacing: -.02em; }
+
+.correo-vuelo__destino {
+  max-width: 100%;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* En espera: flota suave. */
+.correo-vuelo__escena--enviando .correo-vuelo__avion {
+  animation: correo-flota 1100ms ease-in-out infinite alternate;
+}
+
+/* Despegue: toma impulso y sale por la esquina superior derecha. */
+.correo-vuelo__escena--enviado .correo-vuelo__x { animation: correo-vuela-x 1300ms both; }
+.correo-vuelo__escena--enviado .correo-vuelo__y { animation: correo-vuela-y 1300ms both; }
+.correo-vuelo__escena--enviado .correo-vuelo__avion { animation: correo-inclina 1300ms both; }
+.correo-vuelo__escena--enviado .correo-vuelo__estela { animation: correo-estela 1300ms both; }
+
+/* Falla: se queda sin impulso, clava la nariz y cae por el costado del texto. */
+.correo-vuelo__escena--fallido .correo-vuelo__x { animation: correo-cae-x 1200ms both; }
+.correo-vuelo__escena--fallido .correo-vuelo__y { animation: correo-cae-y 1200ms both; }
+.correo-vuelo__escena--fallido .correo-vuelo__avion { animation: correo-cae-gira 1200ms both; }
+
+@keyframes correo-entra { from { opacity: 0; transform: translateY(12px) scale(.97); } }
+@keyframes correo-visto { from { opacity: 0; transform: scale(.7); } }
+@keyframes correo-sale { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes correo-flota { from { transform: translateY(3px) rotate(-3deg); } to { transform: translateY(-4px) rotate(2deg); } }
+
+@keyframes correo-vuela-x {
+  0% { transform: none; animation-timing-function: ease-out; }
+  26% { transform: translateX(-16px); animation-timing-function: cubic-bezier(.45, .05, .7, .6); }
+  100% { transform: translateX(75vw); }
+}
+
+@keyframes correo-vuela-y {
+  0% { transform: none; animation-timing-function: ease-out; }
+  26% { transform: translateY(10px); animation-timing-function: cubic-bezier(.6, 0, .9, .5); }
+  100% { transform: translateY(-55dvh); }
+}
+
+@keyframes correo-inclina {
+  0% { transform: none; }
+  26% { transform: rotate(14deg); }
+  60% { transform: rotate(6deg) scale(.95); }
+  100% { transform: rotate(-14deg) scale(.6); }
+}
+
+@keyframes correo-estela {
+  0%, 28% { opacity: 0; }
+  45%, 85% { opacity: .7; }
+  100% { opacity: 0; }
+}
+
+@keyframes correo-cae-x {
+  0% { transform: none; animation-timing-function: ease-out; }
+  40% { transform: translateX(62px); animation-timing-function: ease-in-out; }
+  70% { transform: translateX(104px); animation-timing-function: ease-in-out; }
+  100% { transform: translateX(86px); }
+}
+
+@keyframes correo-cae-y {
+  0% { transform: none; animation-timing-function: ease-out; }
+  30% { transform: translateY(-26px); animation-timing-function: cubic-bezier(.6, 0, .9, .6); }
+  100% { transform: translateY(52dvh); }
+}
+
+@keyframes correo-cae-gira {
+  0% { transform: none; animation-timing-function: ease-out; }
+  28% { transform: rotate(-16deg); animation-timing-function: ease-in-out; }
+  55% { transform: rotate(122deg); animation-timing-function: ease-in-out; }
+  75% { opacity: 1; transform: rotate(98deg); animation-timing-function: ease-in-out; }
+  100% { opacity: 0; transform: rotate(132deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .correo-vuelo__escena,
+  .correo-vuelo .correo-vuelo__escena * { animation: none; }
+  .correo-vuelo__escena:not(.correo-vuelo__escena--enviando) .correo-vuelo__avion { display: none; }
+}

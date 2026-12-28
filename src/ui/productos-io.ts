@@ -11,6 +11,8 @@ import { conLoader } from "./loader";
 import { openPdfViewer } from "./pdf-viewer";
 import { catalogoLabel, productCategory } from "./productos-format";
 import { showToast } from "./toast";
+import { crearCatalogoPng } from "./productos-png";
+import { elegirMonedaExportacion } from "./pdf-currency";
 
 export function importarExcel(): void {
   const input = document.createElement("input");
@@ -191,6 +193,43 @@ async function exportFileWithSaveDialog(
   itemCount: number,
   onClick?: () => void,
 ): Promise<void> {
+  if (isTauri()) {
+    try {
+      const path = await invoke<string | null>("save_catalog_export", {
+        fileName: defaultName,
+        base64Data: await blobToBase64(blob),
+      });
+      if (!path) return;
+      const name = path.split(/[\\/]/).pop();
+      showToast({
+        title: "Guardado exitosamente",
+        message: `Se exportaron ${itemCount} producto(s) en "${name}". Haz clic para ver el archivo en su carpeta.`,
+        tone: "success",
+        icon: "check",
+        durationMs: 10000,
+        mergeKey: `catalogo:${path}`,
+        onClick: () => {
+          void invoke("reveal_in_folder", { path }).catch(() => {
+            showToast({
+              title: "No se pudo abrir la carpeta",
+              message: `El archivo se guardó en ${path}`,
+              tone: "warning",
+              icon: "information",
+            });
+          });
+        },
+      });
+    } catch (error) {
+      showToast({
+        title: "No se pudo guardar el catálogo",
+        message: String(error),
+        tone: "error",
+        icon: "close",
+      });
+    }
+    return;
+  }
+
   const clickHint = onClick ? " Haz clic en la notificación para abrir el archivo." : "";
 
   if ("showSaveFilePicker" in window) {
@@ -257,41 +296,6 @@ function blobToBase64(blob: Blob): Promise<string> {
     };
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
-  });
-}
-
-/** Abre el archivo exportado con la aplicación del sistema (Excel). */
-async function abrirArchivoExportado(blob: Blob, fileName: string): Promise<void> {
-  if (!isTauri()) {
-    return;
-  }
-
-  try {
-    const base64Data = await blobToBase64(blob);
-    const path = await invoke<string>("save_export_temp", { fileName, base64Data });
-    if (path) {
-      await invoke("open_folder", { path });
-      return;
-    }
-  } catch (error) {
-    console.warn("No se pudo abrir el archivo exportado", error);
-    const message = error instanceof Error ? error.message : String(error);
-    showToast({
-      title: "No se pudo abrir el archivo",
-      message: `Error: ${message}. El archivo se guardó igualmente en tu carpeta de Descargas.`,
-      tone: "warning",
-      icon: "fileText",
-      durationMs: 9000,
-    });
-    return;
-  }
-
-  showToast({
-    title: "Archivo guardado",
-    message: "El archivo se guardó en tu carpeta de Descargas.",
-    tone: "info",
-    icon: "fileText",
-    durationMs: 6000,
   });
 }
 
@@ -406,8 +410,30 @@ export async function exportarExcel(): Promise<void> {
     "application/vnd.ms-excel",
     "xls",
     productos.length,
-    () => void abrirArchivoExportado(blob, fileName),
   );
+}
+
+export async function exportarPng(): Promise<void> {
+  const productos = getCatalogo();
+  if (!productos.length) {
+    showToast({ title: "Catálogo vacío", message: "No hay productos para exportar.", tone: "warning", icon: "information" });
+    return;
+  }
+
+  try {
+    const moneda = await elegirMonedaExportacion("PNG");
+    if (!moneda) return;
+    const blob = await conLoader(crearCatalogoPng(productos, moneda), "Generando catálogo PNG…");
+    const nombre = `catalogo_fica_${moneda}_${new Date().toISOString().slice(0, 10)}.png`;
+    await exportFileWithSaveDialog(blob, nombre, "Imagen PNG", "image/png", "png", productos.length);
+  } catch {
+    showToast({
+      title: "No se pudo exportar el PNG",
+      message: "No se pudo generar o guardar la imagen completa. Prueba exportar como PDF.",
+      tone: "error",
+      icon: "close",
+    });
+  }
 }
 
 export async function exportarPdf(): Promise<void> {

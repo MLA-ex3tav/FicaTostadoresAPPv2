@@ -3,7 +3,7 @@
  * Reemplaza el menú emergente gris nativo de los <select> por un menú flotante con la estética FICA.
  */
 
-import { animate } from "motion";
+import { transitionSelect } from "./select-motion";
 
 let activeDropdown: {
   element: HTMLElement;
@@ -16,7 +16,9 @@ const CHECK_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" 
 export function closeSelectDropdown(): void {
   if (!activeDropdown) return;
   activeDropdown.cleanup();
-  activeDropdown.element.remove();
+  const { element, targetSelect } = activeDropdown;
+  targetSelect.setAttribute("aria-expanded", "false");
+  transitionSelect(element, false, () => element.remove());
   activeDropdown = null;
 }
 
@@ -43,7 +45,8 @@ export function openSelectDropdown(select: HTMLSelectElement): void {
   function positionDropdown(): void {
     const rect = select.getBoundingClientRect();
     const minWidth = Math.max(rect.width, 160);
-    const dropdownHeight = Math.min(options.length * 38 + 16, 280);
+    menuEl.style.minWidth = `${Math.round(minWidth)}px`;
+    const dropdownHeight = menuEl.offsetHeight;
     const padding = 8;
 
     let left = rect.left;
@@ -53,14 +56,15 @@ export function openSelectDropdown(select: HTMLSelectElement): void {
     if (left < padding) left = padding;
 
     let top = rect.bottom + 4;
+    delete menuEl.dataset.above;
     // Si no cabe abajo y cabe arriba, abrir hacia arriba
     if (top + dropdownHeight > window.innerHeight - padding && rect.top > dropdownHeight + padding) {
       top = rect.top - dropdownHeight - 4;
+      menuEl.dataset.above = "true";
     }
 
     menuEl.style.top = `${Math.round(top)}px`;
     menuEl.style.left = `${Math.round(left)}px`;
-    menuEl.style.minWidth = `${Math.round(minWidth)}px`;
   }
 
   // Renderizar opciones
@@ -144,11 +148,8 @@ export function openSelectDropdown(select: HTMLSelectElement): void {
 
   document.body.appendChild(menuEl);
   positionDropdown();
-  animate(
-    menuEl,
-    { opacity: [0, 1], scale: [0.97, 1], transform: ["translateY(-4px)", "none"] },
-    { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
-  );
+  select.setAttribute("aria-expanded", "true");
+  transitionSelect(menuEl, true);
 
   // Scroll al elemento seleccionado
   const selectedBtn = menuEl.querySelector<HTMLElement>(".fica-select-dropdown__option.is-selected");
@@ -200,7 +201,7 @@ export function initSelectGlobal(): void {
 
   document.addEventListener("keydown", (e) => {
     const target = e.target as HTMLElement | null;
-    if (target instanceof HTMLSelectElement && !target.disabled) {
+    if (!e.defaultPrevented && target instanceof HTMLSelectElement && !target.disabled) {
       if (e.key === " " || e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         openSelectDropdown(target);

@@ -239,6 +239,30 @@ fn safe_file_name(name: &str, fallback: &str) -> String {
     }
 }
 
+#[tauri::command]
+async fn save_catalog_export(
+    window: tauri::Window,
+    file_name: String,
+    base64_data: String,
+) -> Result<Option<String>, String> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    let name = safe_file_name(&file_name, "");
+    let extension = match name.rsplit_once('.') {
+        Some((_, ext @ ("png" | "json" | "xls" | "pdf"))) => ext,
+        _ => return Err("Formato de catálogo no válido".into()),
+    };
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_file_name(&name)
+        .add_filter(extension.to_uppercase(), &[extension]);
+    let Some(file) = dialog.save_file().await else {
+        return Ok(None);
+    };
+    let bytes = B64.decode(base64_data).map_err(|e| e.to_string())?;
+    file.write(&bytes).await.map_err(|e| e.to_string())?;
+    Ok(Some(file.path().to_string_lossy().into_owned()))
+}
+
 /// Borra exportaciones temporales de más de 7 días (best-effort) para que la
 /// carpeta temp no crezca sin límite.
 fn prune_old_exports(dir: &std::path::Path) {
@@ -646,6 +670,7 @@ fn send_email(
     to: String,
     subject: String,
     body: String,
+    html: Option<String>,
     attachment_path: Option<String>,
     password: Option<String>,
 ) -> Result<(), String> {
@@ -669,9 +694,23 @@ fn send_email(
     // por si quedaron al pegarlas (formato "xxxx xxxx xxxx xxxx").
     let password = password.replace(' ', "");
 
-    let body_part = SinglePart::builder()
-        .header(ContentType::TEXT_PLAIN)
-        .body(body);
+    // Texto simple más la versión con formato; el cliente de correo elige. El
+    // logo va dentro del mensaje (`cid:logo-fica`, ver src/lib/correo-html.ts).
+    let texto = SinglePart::plain(body);
+    let contenido = match html.filter(|h| !h.trim().is_empty()) {
+        Some(html) => {
+            let logo = Attachment::new_inline("logo-fica".to_string()).body(
+                include_bytes!("../icons/logo-correo.png").to_vec(),
+                ContentType::parse("image/png").map_err(|e| e.to_string())?,
+            );
+            MultiPart::alternative().singlepart(texto).multipart(
+                MultiPart::related()
+                    .singlepart(SinglePart::html(html))
+                    .singlepart(logo),
+            )
+        }
+        None => MultiPart::mixed().singlepart(texto),
+    };
 
     let message = match attachment_path {
         Some(path) => {
@@ -706,7 +745,7 @@ fn send_email(
                 .subject(subject)
                 .multipart(
                     MultiPart::mixed()
-                        .singlepart(body_part)
+                        .multipart(contenido)
                         .singlepart(attachment),
                 )
                 .map_err(|e| e.to_string())?
@@ -715,7 +754,7 @@ fn send_email(
             .from(from.clone())
             .to(to)
             .subject(subject)
-            .singlepart(body_part)
+            .multipart(contenido)
             .map_err(|e| e.to_string())?,
     };
 
@@ -938,6 +977,7 @@ pub fn run() {
             set_autostart,
             get_autostart,
             save_export_temp,
+            save_catalog_export,
             get_gmail_password,
             set_gmail_password,
             clear_gmail_password,

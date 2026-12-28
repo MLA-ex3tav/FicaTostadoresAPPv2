@@ -1,3 +1,4 @@
+import { mensajeErrorCorreo } from "../lib/error-texto";
 import { showToast } from "./toast";
 
 /** Aviso único para cualquier fallo al generar un PDF. */
@@ -17,8 +18,7 @@ export function toastEmailError(detalle?: string): void {
   showToast({
     title: "No se pudo enviar el correo",
     message:
-      detalle?.trim() ||
-      "Revisa la conexión o la configuración de Gmail e inténtalo de nuevo.",
+      mensajeErrorCorreo(detalle),
     tone: "error",
     icon: "close",
     durationMs: 8000,

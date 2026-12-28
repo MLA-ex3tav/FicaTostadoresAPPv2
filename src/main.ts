@@ -11,6 +11,8 @@ import { initNetworkLayer } from "./bootstrap/network";
 import { initBackgroundServices } from "./bootstrap/services";
 import { initUi, initUiViews } from "./bootstrap/ui";
 import { APP_VERSION } from "./lib/config";
+// Al final: iguala las ventanas sobre los estilos de cada vista.
+import "./ui/ventana-comun.css";
 
 /* ── Observabilidad: errores no controlados ── */
 window.addEventListener("error", (event) => {

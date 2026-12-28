@@ -1,7 +1,7 @@
 import "./soporte-modal.css";
 import { openSupportContact, supportContactIcon } from "./support-contact";
 import type { SolicitudRemota } from "../lib/web-api";
-import { avanzarEstadoSolicitud, getSolicitudDate } from "../services/solicitudes";
+import { estadoSoporte, avanzarEstadoSolicitud, getSolicitudDate } from "../services/solicitudes";
 import { renderIcon } from "./icons";
 import { showToast } from "./toast";
 import { showConfirmDialog } from "./confirm-dialog";
@@ -54,9 +54,7 @@ function formatFechaHora(date: Date | null): string {
 }
 
 function getEstado(item: SolicitudRemota): string {
-  return typeof item.estado === "string" && item.estado.trim()
-    ? item.estado.trim()
-    : "abierta";
+  return estadoSoporte(item);
 }
 
 function renderEstadoTexto(estado: string): string {
@@ -193,6 +191,14 @@ export function openSoporteModal(item: SolicitudRemota): void {
             </button>`
               : ""
           }
+          ${
+            correo
+              ? `
+            <button type="button" class="btn btn--secondary btn--sm" data-action="correo">
+              ${renderIcon("mail", { size: 16 })} Correo
+            </button>`
+              : ""
+          }
         </div>
 
         <div class="soporte-modal__footer-right">
@@ -253,6 +259,11 @@ export function openSoporteModal(item: SolicitudRemota): void {
   overlay.querySelector('[data-action="whatsapp"]')?.addEventListener("click", async () => {
     try { await openSupportContact(item, "whatsapp"); }
     catch { showToast({ title: "No se pudo abrir el contacto", message: "Intenta nuevamente.", tone: "error" }); }
+  });
+
+  overlay.querySelector('[data-action="correo"]')?.addEventListener("click", async () => {
+    try { await openSupportContact(item, "gmail"); }
+    catch { showToast({ title: "No se pudo abrir el correo", message: "Intenta nuevamente.", tone: "error" }); }
   });
 
   const cambiarEstado = async (next: string): Promise<void> => {
