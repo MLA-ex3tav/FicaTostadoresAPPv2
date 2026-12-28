@@ -38,11 +38,11 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/MLA-ex3tav/FicaTostadoresAPPv2/releases/latest/download/latest.json"
+        "https://ficatostadores.vercel.app/api/electron/releases/pc"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcwNDM3M0I0QzBENEJGNTMKUldSVHY5VEF0SE5EY01oMTdpV3UvMkptRUhxdElkTXVXWUFaL2NkVVAreTdrTUpSMlZHRFBkRnMK"
     }
   },
   "productName": "Fica Tostadores",
-  "version": "1.0.7"
+  "version": "1.0.8"
 }

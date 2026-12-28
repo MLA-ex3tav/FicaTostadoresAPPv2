@@ -3,6 +3,7 @@ import { showToast } from "../ui/toast";
 import { openUpdateModal, type UpdateModalHandle } from "../ui/update-modal";
 import { APP_VERSION, getAppVersion } from "../lib/config";
 import { kvGet, kvSet } from "../lib/kv";
+import { getEffectiveSecret } from "../lib/secret";
 
 export { APP_VERSION };
 
@@ -53,8 +54,9 @@ function intervaloLegible(milliseconds: number): string {
 }
 
 /**
- * Comprueba en GitHub Releases si hay una actualización disponible usando el
- * plugin nativo de Tauri. Si hay una, muestra un modal con las novedades y
+ * Comprueba en la web de Fica si hay una actualización disponible usando el
+ * plugin nativo de Tauri. El repositorio es privado: la web valida el secreto
+ * de la app y entrega un enlace de descarga temporal. Si hay una, muestra un modal con las novedades y
  * permite descargar e instalar automáticamente.
  */
 export function checkAppUpdates(manual = false): Promise<void> {
@@ -92,12 +94,16 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
   }
 
   // El marcador previo al request también evita repetirlo en bucle si la app
-  // se cierra mientras espera la respuesta de GitHub.
+  // se cierra mientras espera la respuesta de la web.
   await writeCheckWindow({ lastAttemptAt: now, retryUntil: now + ERROR_BACKOFF_MS, succeeded: false });
 
   try {
     const currentVersion = await getAppVersion();
-    const update = await check();
+    const update = await check({
+      // El plugin reutiliza estas cabeceras al descargar.
+      headers: { Authorization: `Bearer ${getEffectiveSecret()}` },
+      timeout: 30_000,
+    });
     await writeCheckWindow({ lastAttemptAt: Date.now(), retryUntil: 0, succeeded: true });
 
     if (!update) {
