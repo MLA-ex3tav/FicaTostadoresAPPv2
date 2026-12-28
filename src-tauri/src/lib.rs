@@ -21,6 +21,14 @@ struct Store(Mutex<Connection>);
 /// Marca si el cierre de ventana debe permitirse (true = salir de verdad).
 struct QuitState(AtomicBool);
 
+/// Hay una actualización descargada: al salir se instala antes de cerrar.
+struct UpdateReady(AtomicBool);
+
+/// Nota para el próximo arranque: "versión que instaló|segundos". Existe solo
+/// mientras se instala en segundo plano con la ventana cerrada.
+const START_HIDDEN_KEY: &str = "updater:start-hidden";
+const START_HIDDEN_MAX_SECS: i64 = 300;
+
 /// Conexión SMTP de Gmail reutilizable (evita el handshake TLS en cada envío).
 struct Mailer(Mutex<Option<(String, SmtpTransport)>>);
 
@@ -788,10 +796,71 @@ fn send_email(
     Ok(())
 }
 
+/// ¿Este arranque lo hizo el instalador tras una actualización silenciosa? Solo
+/// si la versión cambió y fue hace un momento; si no, la ventana se muestra.
+fn debe_iniciar_oculta(nota: Option<&str>, version: &str, ahora: i64) -> bool {
+    let Some((anterior, cuando)) = nota.and_then(|n| n.split_once('|')) else {
+        return false;
+    };
+    let Ok(cuando) = cuando.parse::<i64>() else {
+        return false;
+    };
+    anterior != version && (0..=START_HIDDEN_MAX_SECS).contains(&(ahora - cuando))
+}
+
+#[tauri::command]
+fn set_update_ready(state: State<'_, UpdateReady>) {
+    state.0.store(true, Ordering::SeqCst);
+}
+
+/// Deja todo listo para que el instalador cierre la app: el cierre es normal y,
+/// si la ventana estaba cerrada, la versión nueva arranca en la bandeja.
+#[tauri::command]
+fn prepare_silent_install(
+    app: AppHandle,
+    state: State<'_, Store>,
+    hidden: bool,
+) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    if hidden {
+        let nota = format!("{}|{}", app.package_info().version, unix_secs());
+        db_kv_set(&conn, START_HIDDEN_KEY, &nota)?;
+    }
+    mark_clean_exit_db(&conn)
+}
+
+#[tauri::command]
+fn cancel_silent_install(state: State<'_, Store>) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    db_kv_remove(&conn, START_HIDDEN_KEY)?;
+    db_kv_set(&conn, "shutdown_clean", "0")
+}
+
+fn quit_app(app: &AppHandle) {
+    app.state::<QuitState>().0.store(true, Ordering::SeqCst);
+    mark_clean_exit_handle(app);
+    if !app.state::<UpdateReady>().0.load(Ordering::SeqCst) {
+        app.exit(0);
+        return;
+    }
+    // La interfaz lanza el instalador, que termina este proceso. Si algo
+    // falla, se sale igual.
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    let _ = app.emit("quit-and-install", ());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        app.exit(0);
+    });
+}
+
 fn toggle_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         if window.is_visible().unwrap_or(false) {
             let _ = window.hide();
+            let _ = app.emit("window-hidden", ());
         } else {
             let _ = window.show();
             let _ = window.set_focus();
@@ -895,11 +964,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 
     builder
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "quit" => {
-                app.state::<QuitState>().0.store(true, Ordering::SeqCst);
-                mark_clean_exit_handle(app);
-                app.exit(0);
-            }
+            "quit" => quit_app(app),
             "sync" => {
                 let _ = app.emit("sync-now", ());
             }
@@ -939,14 +1004,24 @@ pub fn run() {
         .setup(|app| {
             let conn = open_db(app.handle())
                 .map_err(|e| tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+            let nota = db_kv_remove(&conn, START_HIDDEN_KEY).unwrap_or(None);
+            let version = app.package_info().version.to_string();
+            let oculta = debe_iniciar_oculta(nota.as_deref(), &version, unix_secs());
             app.manage(Store(Mutex::new(conn)));
             app.manage(QuitState(AtomicBool::new(false)));
+            app.manage(UpdateReady(AtomicBool::new(false)));
             app.manage(Mailer(Mutex::new(None)));
             #[cfg(windows)]
             {
                 aumid::register(&app.config().identifier, &app.package_info().name);
             }
             setup_tray(app.handle())?;
+            if !oculta {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -956,6 +1031,7 @@ pub fn run() {
                     if !quit {
                         api.prevent_close();
                         let _ = window.hide();
+                        let _ = window.emit("window-hidden", ());
                     }
                 }
                 WindowEvent::Resized(_) => {}
@@ -974,6 +1050,9 @@ pub fn run() {
             clear_app_secret,
             mark_clean_exit,
             startup_health,
+            set_update_ready,
+            prepare_silent_install,
+            cancel_silent_install,
             set_autostart,
             get_autostart,
             save_export_temp,
@@ -1012,7 +1091,17 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{path_esta_dentro, safe_file_name};
+    use super::{debe_iniciar_oculta, path_esta_dentro, safe_file_name};
+
+    #[test]
+    fn solo_inicia_oculta_justo_despues_de_actualizar() {
+        assert!(debe_iniciar_oculta(Some("1.0.8|1000"), "1.0.9", 1020));
+        // El instalador no llegó a cambiar la versión: la abrió una persona.
+        assert!(!debe_iniciar_oculta(Some("1.0.8|1000"), "1.0.8", 1020));
+        assert!(!debe_iniciar_oculta(Some("1.0.8|1000"), "1.0.9", 5000));
+        assert!(!debe_iniciar_oculta(Some("roto"), "1.0.9", 1020));
+        assert!(!debe_iniciar_oculta(None, "1.0.9", 1020));
+    }
 
     #[test]
     fn safe_file_name_quita_rutas_y_caracteres_reservados() {

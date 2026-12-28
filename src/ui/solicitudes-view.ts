@@ -50,6 +50,7 @@ import { openSoporteModal, formatIssueCategory } from "./soporte-modal";
 import { pageSlice, renderPagination, resetPage, setPage, PAGE_SIZE } from "./pagination";
 import { registerFocusRevealer, focusSolicitud, type VistaConFoco } from "./focus";
 import { origenLabel, origenSolicitud, tieneCotizacion } from "../lib/origen-solicitud";
+import { dobleLinea, productosHtml, totalHtml } from "./lista";
 import { sortNewestFirst, parseTimestampMs } from "../lib/recency";
 import { coincideBusquedaSolicitud } from "../lib/solicitud-search";
 import { kvGet, kvSet } from "../lib/kv";
@@ -391,27 +392,6 @@ function conteo(total: number, state: SolicitudesState, hayDatos: boolean): stri
 
 /* ── Cotizaciones ── */
 
-function resumirProductos(item: SolicitudRemota): string {
-  if (!Array.isArray(item.products) || item.products.length === 0) {
-    return "—";
-  }
-
-  const names = item.products
-    .map((product) =>
-      product && typeof product === "object" && "name" in product
-        ? String((product as { name?: unknown }).name ?? "")
-        : "",
-    )
-    .filter((name) => name.trim());
-
-  if (names.length === 0) {
-    return `${item.products.length} producto(s)`;
-  }
-
-  const extra = names.length - 1;
-  return extra > 0 ? `${names[0]} +${extra}` : names[0];
-}
-
 /**
  * Estados que ya no son una cotización activa: pasaron a OT o están cerrados.
  * Esas viven en OT (si están en curso) o en el Historial.
@@ -495,15 +475,12 @@ const SOPORTE_PAG_KEY = "soporte";
 const ULTIMA_VISITA_KEY = "cotizaciones:ultimaVisita";
 
 let cotizacionesSearchQuery = "";
-let cotizacionesOrigen: "all" | "app" | "web" = "all";
 let cotizacionesSearchWired = false;
 
 function filtrarCotizaciones(items: SolicitudRemota[]): SolicitudRemota[] {
   return items.filter(
     (item) =>
-      coincideBusquedaSolicitud(item, cotizacionesSearchQuery) &&
-      (cotizacionesOrigen === "all" ||
-        origenSolicitud(item) === cotizacionesOrigen),
+      coincideBusquedaSolicitud(item, cotizacionesSearchQuery),
   );
 }
 
@@ -534,20 +511,6 @@ function wireSearchCotizaciones(): void {
     if (lastCotizacionesState) void renderCotizaciones(lastCotizacionesState);
     searchInput.focus();
   });
-
-  const origenSelect = document.getElementById(
-    "cotizaciones-origen",
-  ) as HTMLSelectElement | null;
-  if (origenSelect) {
-    origenSelect.value = cotizacionesOrigen;
-    origenSelect.addEventListener("change", () => {
-      const valor = origenSelect.value;
-      cotizacionesOrigen =
-        valor === "app" || valor === "web" ? valor : "all";
-      resetPage(COTIZACIONES_PAG_KEY);
-      if (lastCotizacionesState) void renderCotizaciones(lastCotizacionesState);
-    });
-  }
 
   aplicarBusquedaCotizaciones();
 }
@@ -665,23 +628,11 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
   if (filteredItems.length === 0) {
     renderPanelMessage(
       "cotizaciones-list",
-      cotizacionesSearchQuery.trim()
-        ? htmlSinResultados(
-            `Ninguna cotización coincide con “${cotizacionesSearchQuery.trim()}”.`,
-            "cotizaciones-search",
-          )
-        : `<div data-sin-origen>${htmlVacio({
-            titulo: cotizacionesOrigen === "web" ? "Sin cotizaciones de la web" : "Sin cotizaciones de la app",
-            texto: "Hay otras con distinto origen.",
-            accion: { texto: "Ver todas", pulsa: "" },
-          })}</div>`,
+      htmlSinResultados(
+        `Ninguna cotización coincide con “${cotizacionesSearchQuery.trim()}”.`,
+        "cotizaciones-search",
+      ),
     );
-    document.querySelector("[data-sin-origen] button")?.addEventListener("click", () => {
-      const origen = document.getElementById("cotizaciones-origen") as HTMLSelectElement | null;
-      if (!origen) return;
-      origen.value = "all";
-      origen.dispatchEvent(new Event("change", { bubbles: true }));
-    });
     aplicarBusquedaCotizaciones();
     return;
   }
@@ -712,16 +663,17 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
           </div>`
         : `<span class="cell-muted">—</span>`;
 
-      const modInfo = item.necesitaModificacion
-        ? `<br><span style="color:var(--danger);font-size:11px;font-weight:600;">⚠️ ${escapeHtml(item.motivoModificacion || "Requiere modificación")}</span>`
-        : "";
+      const secundario = item.necesitaModificacion
+        ? `<span class="cell-client__muted status-text--error">${escapeHtml(item.motivoModificacion || "Requiere modificación")}</span>`
+        : `<span class="cell-client__muted">${contacto}</span>`;
 
       return `<tr data-id="${escapeHtml(item.id)}">
-        <td class="cell-client"><strong class="cell-client__name">${cliente}</strong>${esNueva ? ` <span class="status-text status-text--new">Nueva</span>` : ""} <span class="cell-origen cell-origen--${origen}">${origenLabel(origen)}</span><br><span class="cell-muted cell-client__muted">${escapeHtml(numero)} · ${contacto}</span>${modInfo}</td>
-        <td>${escapeHtml(resumirProductos(item))}</td>
-        <td class="cell-fecha">${formatFecha(getSolicitudDate(item))}</td>
-        <td><span data-revision-visual>${estadoConRevisionHtml(item)}</span>${item.necesitaModificacion ? ` <span class="status-text status-text--error" style="margin-left:4px;" title="Modificación requerida">⚠️ Modificar</span>` : ""}</td>
-        <td>${acciones}</td>
+        <td class="lista__num">${dobleLinea(numero, formatFecha(getSolicitudDate(item)))}</td>
+        <td class="cell-client"><div class="lista__nombre"><strong class="cell-client__name" title="${cliente}">${cliente}</strong>${esNueva ? `<span class="status-text status-text--new">Nueva</span>` : ""}<span class="cell-origen cell-origen--${origen}">${origenLabel(origen)}</span></div>${secundario}</td>
+        <td class="lista__producto">${productosHtml(item)}</td>
+        <td class="lista__total lista__extra">${totalHtml(item)}</td>
+        <td class="lista__estado"><span data-revision-visual>${estadoConRevisionHtml(item)}</span></td>
+        <td class="lista__acciones lista__acciones--corta">${acciones}</td>
       </tr>`;
     });
 
@@ -732,8 +684,8 @@ async function renderCotizaciones(state: SolicitudesState): Promise<void> {
   panel.innerHTML = `
     ${htmlDatosDesactualizados(state)}
     <div class="data-table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Cliente</th><th>Productos</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <table class="data-table lista">
+        <thead><tr><th class="lista__num">Número</th><th class="lista__cliente">Cliente</th><th>Productos</th><th class="lista__total lista__extra">Total</th><th class="lista__estado">Estado</th><th class="lista__acciones lista__acciones--corta">Acciones</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -1114,11 +1066,12 @@ function renderCotizacionesMantencion(state: SolicitudesState): void {
         </button>
       </div>`;
       return `<tr data-mantencion-id="${escapeHtml(item.id)}">
-        <td class="cell-client"><strong>${escapeHtml(numero)}</strong> <span class="cell-origen cell-origen--${origen}">${origenLabel(origen)}</span><br><span class="cell-muted cell-client__muted">${escapeHtml(item.clientName ?? "Sin nombre")}</span></td>
-        <td>${escapeHtml(resumirProductos(item))}</td>
-        <td class="cell-fecha">${formatFecha(getSolicitudDate(item))}</td>
-        <td>${estadoTexto(item, "pendiente")}</td>
-        <td>${acciones}</td>
+        <td class="lista__num">${dobleLinea(numero, formatFecha(getSolicitudDate(item)))}</td>
+        <td class="cell-client"><div class="lista__nombre"><strong class="cell-client__name" title="${escapeHtml(item.clientName ?? "Sin nombre")}">${escapeHtml(item.clientName ?? "Sin nombre")}</strong><span class="cell-origen cell-origen--${origen}">${origenLabel(origen)}</span></div><span class="cell-client__muted">${escapeHtml(item.clientPhone ?? item.clientEmail ?? "—")}</span></td>
+        <td class="lista__producto">${productosHtml(item)}</td>
+        <td class="lista__total lista__extra">${totalHtml(item)}</td>
+        <td class="lista__estado">${estadoTexto(item, "pendiente")}</td>
+        <td class="lista__acciones lista__acciones--ancha">${acciones}</td>
       </tr>`;
     })
     .join("");
@@ -1129,8 +1082,8 @@ function renderCotizacionesMantencion(state: SolicitudesState): void {
       <span class="soporte-mantencion__count">${items.length}</span>
     </div>
     <div class="data-table-wrap">
-      <table class="data-table">
-        <thead><tr><th>CO / Cliente</th><th>Productos</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <table class="data-table lista">
+        <thead><tr><th class="lista__num">Número</th><th class="lista__cliente">Cliente</th><th>Productos</th><th class="lista__total lista__extra">Total</th><th class="lista__estado">Estado</th><th class="lista__acciones lista__acciones--ancha">Acciones</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;
@@ -1280,10 +1233,8 @@ function renderCotizacionesMantencion(state: SolicitudesState): void {
 
 function origenSoporte(item: SolicitudRemota): string {
   const source = String(item.source ?? "").trim().toLowerCase();
-  const esApp = source === "app" || Boolean(item.clienteAppId);
-  return `<span class="cell-muted soporte-origen">${
-    esApp ? "Creada en la app" : "Recibida desde la web"
-  }</span>`;
+  const origen = source === "app" || item.clienteAppId ? "app" : "web";
+  return `<span class="cell-origen cell-origen--${origen}">${origenLabel(origen)}</span>`;
 }
 
 async function renderSoporte(state: SolicitudesState): Promise<void> {
@@ -1341,10 +1292,10 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
   const rows = pageItems.map((item) => {
       const cliente = escapeHtml(item.clientName ?? "Sin nombre");
       const contacto = escapeHtml(item.clientPhone ?? item.clientEmail ?? "—");
-      const equipo = escapeHtml(item.equipmentModel ?? "—");
       const categoria = item.issueCategory
-        ? escapeHtml(formatIssueCategory(item.issueCategory))
-        : "—";
+        ? formatIssueCategory(item.issueCategory)
+        : "";
+      const mensaje = String(item.message ?? "").trim();
       const estadoActual = estadoSoporte(item);
       const accionesEstado =
         estadoActual === "abierta"
@@ -1355,18 +1306,18 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
             : "";
       const acciones = `<div class="cliente-actions action-cell">
         ${accionesEstado}
-        <button type="button" class="cliente-contact" data-support-contactar="${escapeHtml(item.id)}" aria-haspopup="menu" ${!String(item.clientPhone ?? "").replace(/\D/g, "") && !String(item.clientEmail ?? "").trim() ? 'disabled title="Sin teléfono ni correo"' : ''}>
+        <button type="button" class="cliente-contact" data-support-contactar="${escapeHtml(item.id)}" aria-label="Contactar" aria-haspopup="menu" ${!String(item.clientPhone ?? "").replace(/\D/g, "") && !String(item.clientEmail ?? "").trim() ? 'disabled title="Sin teléfono ni correo"' : ''}>
           ${renderIcon("messageCircle", { size: 16 })}<span>Contactar</span>${renderIcon("angleRight", { size: 12, className: "cliente-contact__chevron" })}
         </button>
       </div>`;
 
       return `<tr data-id="${escapeHtml(item.id)}">
-        <td class="cell-client"><strong class="cell-client__name">${cliente}</strong><br><span class="cell-muted cell-client__muted">${contacto}</span>${origenSoporte(item)}</td>
-        <td>${equipo}</td>
-        <td>${categoria}</td>
-        <td class="cell-fecha">${formatFecha(getSolicitudDate(item))}</td>
-        <td>${estadoTexto({ ...item, estado: estadoActual }, "abierta")}</td>
-        <td>${acciones}</td>
+        <td class="lista__num">${dobleLinea(formatFecha(getSolicitudDate(item)))}</td>
+        <td class="cell-client"><div class="lista__nombre"><strong class="cell-client__name" title="${cliente}">${cliente}</strong>${origenSoporte(item)}</div><span class="cell-client__muted">${contacto}</span></td>
+        <td class="lista__equipo">${dobleLinea(item.equipmentModel, categoria)}</td>
+        <td class="lista__extra"><span class="lista__mensaje" title="${escapeHtml(mensaje)}">${escapeHtml(mensaje || "—")}</span></td>
+        <td class="lista__estado">${estadoTexto({ ...item, estado: estadoActual }, "abierta")}</td>
+        <td class="lista__acciones lista__acciones--ancha">${acciones}</td>
       </tr>`;
     });
 
@@ -1376,8 +1327,8 @@ async function renderSoporte(state: SolicitudesState): Promise<void> {
   panel.innerHTML = `
     ${htmlDatosDesactualizados(state)}
     <div class="data-table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Cliente</th><th>Equipo</th><th>Categoría</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <table class="data-table lista">
+        <thead><tr><th class="lista__num">Fecha</th><th class="lista__cliente">Cliente</th><th class="lista__equipo">Equipo</th><th class="lista__extra">Problema</th><th class="lista__estado">Estado</th><th class="lista__acciones lista__acciones--ancha">Acciones</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

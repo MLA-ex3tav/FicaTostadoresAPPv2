@@ -56,6 +56,7 @@ import {
   formatPrecio,
   formatPrecioUsd,
   formatUsdInput,
+  formatVisualLabel,
   matchesQuery,
   parseUsdInput,
   productCatalog,
@@ -70,6 +71,7 @@ import {
   type SelectFieldOption,
 } from "./select-field";
 import { conLoader } from "./loader";
+import { dobleLinea } from "./lista";
 import { renderRowsChunked, scrollActualContenido } from "./chunk-render";
 import { animateModalIn, animateModalOut } from "./motion";
 import { sortNewestFirst } from "../lib/recency";
@@ -153,44 +155,40 @@ let sortDir: "asc" | "desc" = "asc";
 const SIN_CATEGORIA_FILTER = "__sin_categoria__";
 /** Categorías de la config, cacheadas para resolver id↔label al filtrar. */
 let categoriasCache: { id: string; label: string; catalogId: string }[] = [];
+let catalogosCache: { id: string; label: string }[] = [];
+
+function etiqueta(opciones: { id: string; label: string }[], valor: string): string {
+  return opciones.find((o) => o.id === valor || o.label === valor)?.label ?? formatVisualLabel(valor);
+}
+
+function precioFila(nombre: string, clp: number, usd: number): string {
+  return `<span class="producto-precios__item">
+      <span class="producto-precios__label" title="${escapeHtml(nombre)}">${escapeHtml(nombre)}</span>
+      <span class="producto-precios__usd">${usd > 0 ? formatPrecioUsd(usd) : '<span title="USD sin configurar" aria-label="USD sin configurar">&mdash;</span>'}</span>
+      <span class="producto-precios__clp">${formatPrecio(clp)}</span>
+    </span>`;
+}
 
 function productRow(p: ProductoCatalogo): string {
   const nombre = escapeHtml(capitalizeFirst(p.name ?? p.modelo ?? "Sin nombre"));
-  const serie = escapeHtml(p.serie ?? "");
-  const precio = getPrecioLocal(p);
-  const precioUsd = getPrecioUsdLocal(p);
+  const capacidad = escapeHtml(String(p.capacity ?? "").trim());
+  const catalogo = catalogoDeProducto(p);
+  const categoria = categoriaDeProducto(p);
   const variaciones = getVariaciones(p);
 
-  const precioHtml =
+  const precios =
     variaciones.length > 0
-      ? `
-      <span class="producto-precios">
-        ${variaciones
-          .map((variacion, idx) => {
-            const vPrice = getPrecioVariacion(p, variacion.id);
-            const vPriceUsd = getPrecioUsdVariacion(p, variacion.id);
-            return `
-              <span class="producto-precios__item" data-variacion-id="${escapeHtml(variacion.id)}" data-variacion-name="${escapeHtml(variacion.name)}" data-variacion-idx="${idx}">
-                <span class="producto-precios__label">${escapeHtml(variacion.name)}</span>
-                  <span class="producto-precios__value producto-precios__value--usd">${vPriceUsd > 0 ? formatPrecioUsd(vPriceUsd) : '<span class="precio-usd-vacio" title="USD sin configurar" aria-label="USD sin configurar">&mdash;</span>'}</span>
-                  <span class="producto-precios__value">${formatPrecio(vPrice)}</span>
-              </span>`;
-          })
-          .join("")}
-      </span>`
-      : `<span class="product-price-stack">
-          <span class="product-price product-price--usd">${precioUsd > 0 ? formatPrecioUsd(precioUsd) : '<span class="precio-usd-vacio" title="USD sin configurar" aria-label="USD sin configurar">&mdash;</span>'}</span>
-          <span class="product-price">${formatPrecio(precio)}</span>
-        </span>`;
+      ? variaciones.map((v) => precioFila(v.name, getPrecioVariacion(p, v.id), getPrecioUsdVariacion(p, v.id)))
+      : [precioFila("", getPrecioLocal(p), getPrecioUsdLocal(p))];
 
   return `<tr data-id="${escapeHtml(p.id)}">
-        <td><span class="cell-muted">${escapeHtml(serie || "—")}</span></td>
-        <td>
-          <span class="product-name" title="${nombre}">${nombre}</span>
-        </td>
-        <td class="product-price-cell">
-          ${precioHtml}
-        </td>
+        <td class="lista__serie">${dobleLinea(p.serie)}</td>
+        <td><span class="producto-nombre" title="${nombre}">${nombre}</span>${capacidad ? `<span class="lista__sub">${capacidad}</span>` : ""}</td>
+        <td class="lista__catalogo lista__extra">${dobleLinea(
+          catalogo ? etiqueta(catalogosCache, catalogo) : "Sin catálogo",
+          categoria ? etiqueta(categoriasCache, categoria) : "",
+        )}</td>
+        <td class="lista__precios"><span class="producto-precios">${precios.join("")}</span></td>
       </tr>`;
 }
 
@@ -221,7 +219,7 @@ async function updateRows(panel: HTMLElement, productos: ProductoCatalogo[]): Pr
 
   if (filtered.length === 0) {
     const filtrado = Boolean(catalogoFiltro || categoriaFiltro);
-    tbody.innerHTML = `<tr><td colspan="3">${htmlVacio({
+    tbody.innerHTML = `<tr class="lista__vacia"><td colspan="4">${htmlVacio({
       titulo: "Sin resultados",
       texto: query
         ? `Ningún producto coincide con “${searchQuery.trim()}”${filtrado ? " en este filtro" : ""}.`
@@ -2069,6 +2067,7 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
     const categoriaOptions = await loadCategoriaOptions();
     const catalogoOptions = await loadCatalogoOptions();
     categoriasCache = categoriaOptions;
+    catalogosCache = catalogoOptions;
 
     const categoriaOptionsFor = (): SelectFieldOption[] => {
       const opciones = catalogoFiltro
@@ -2175,12 +2174,13 @@ async function drawProductos(productos: ProductoCatalogo[]): Promise<void> {
 
     panel.innerHTML = `
       <div class="data-table-wrap">
-        <table class="data-table">
+        <table class="data-table lista">
           <thead><tr>
-            <th><button type="button" class="data-table__sort" data-sort="serie">Serie<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
-            <th><button type="button" class="data-table__sort" data-sort="nombre">Nombre<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
-            <th class="product-price-th">
-              <div class="product-price-head">
+            <th class="lista__serie"><button type="button" class="data-table__sort" data-sort="serie">Serie<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
+            <th><button type="button" class="data-table__sort" data-sort="nombre">Producto<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
+            <th class="lista__catalogo lista__extra"><button type="button" class="data-table__sort" data-sort="catalogo">Catálogo<span class="data-table__sort-icon" aria-hidden="true"></span></button></th>
+            <th class="lista__precios">
+              <div class="producto-precios__item">
                 <span>Variante</span>
                 <span>USD</span>
                 <button type="button" class="data-table__sort" data-sort="precio"><span>CLP</span><span class="data-table__sort-icon" aria-hidden="true"></span></button>

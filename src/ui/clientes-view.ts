@@ -19,6 +19,9 @@ import { enviarWhatsAppMensaje } from "../lib/contact";
 import { animateModalIn, animateModalOut } from "./motion";
 import { trapFocus } from "./focus-trap";
 import { openNuevaCotizacion } from "./nueva-cotizacion";
+import { dobleLinea } from "./lista";
+import { supportContactIcon } from "./support-contact";
+import { tieneCotizacion } from "../lib/origen-solicitud";
 import { openOtEditorModal } from "./ot-editor-modal";
 import { formatIssueCategory, openSoporteModal } from "./soporte-modal";
 import { compartirPdf } from "./pdf-share";
@@ -206,7 +209,11 @@ const HISTORIAL_ESTADOS: Record<string, string> = {
   pendiente: "Pendiente",
   en_revision: "En revisión",
   en_cotizacion: "En cotización",
+  aprobada: "Aprobada",
   aprobada_ot: "Aprobada (OT)",
+  en_produccion: "En producción",
+  terminada: "Terminada",
+  entregada: "Entregada",
   rechazada: "Rechazada",
   completada: "Completada",
   abierta: "Abierta",
@@ -217,9 +224,9 @@ const HISTORIAL_ESTADOS: Record<string, string> = {
 
 function historialEstadoTexto(estado: unknown): string {
   const key = typeof estado === "string" && estado.trim() ? estado : "pendiente";
-  const done = ["aprobada_ot", "completada", "resuelta", "cerrada"].includes(key);
+  const done = ["aprobada", "aprobada_ot", "terminada", "entregada", "completada", "resuelta", "cerrada"].includes(key);
   const error = key === "rechazada";
-  const progress = ["en_cotizacion", "en_curso"].includes(key);
+  const progress = ["en_cotizacion", "en_produccion", "en_curso"].includes(key);
 
   const cls = done
     ? "status-text status-text--done"
@@ -230,6 +237,36 @@ function historialEstadoTexto(estado: unknown): string {
         : "status-text status-text--pending";
 
   return `<span class="${cls}">${escapeHtml(HISTORIAL_ESTADOS[key] ?? key)}</span>`;
+}
+
+/** Número y tipo del documento más reciente: «OT 1290 · Orden de trabajo». */
+function documentoTexto(item: SolicitudRemota, esSoporte: boolean): string {
+  const esOT = !esSoporte && esSolicitudOT(item);
+  const tipo = esSoporte
+    ? "Soporte"
+    : esOT
+      ? "Orden de trabajo"
+      : item.esMantenimiento === true
+        ? "Mantención"
+        : "Cotización";
+  const folio = esOT
+    ? String(item.folioOt ?? "")
+    : esSoporte || tieneCotizacion(item)
+      ? String(item.folio ?? item.id ?? "")
+      : "";
+  // Los registros antiguos guardan «COT-»; en las listas siempre se lee «CO».
+  const numero = folio.trim().replace(/^COT\b/i, "CO").replace(/^([A-Za-z]+)-/, "$1 ");
+  return [numero, tipo].filter(Boolean).join(" · ");
+}
+
+function botonContacto(cliente: ClienteInfo, canal: "whatsapp" | "correo"): string {
+  const esWhatsapp = canal === "whatsapp";
+  const disponible = Boolean(esWhatsapp ? cliente.phone : cliente.email);
+  const nombre = esWhatsapp ? "WhatsApp" : "Correo";
+  const titulo = disponible ? nombre : esWhatsapp ? "Sin teléfono" : "Sin correo";
+  return `<button type="button" class="cliente-canal" data-cliente-canal="${canal}" title="${titulo}" aria-label="${nombre}: ${escapeHtml(cliente.name)}" ${disponible ? "" : "disabled"}>${
+    esWhatsapp ? supportContactIcon("whatsapp") : renderIcon("mail", { size: 17 })
+  }</button>`;
 }
 
 async function renderClientes(state: SolicitudesState): Promise<void> {
@@ -278,31 +315,27 @@ async function renderClientes(state: SolicitudesState): Promise<void> {
   const pageClientes = pageSlice(CLIENTES_PAG_KEY, clientes);
 
   const rows = pageClientes.map((c) => {
-      const contacto = [c.phone, c.email].filter(Boolean).join(" · ") || "—";
-      const reincidencia = c.total > 1
-        ? `<span class="status-text">${c.total} solicitudes</span>`
-        : `<span class="status-text">1 solicitud</span>`;
+      const actividad = c.total === 1 ? "1 solicitud" : `${c.total} solicitudes`;
 
-      const acciones = `<div class="cliente-actions">
-        <button type="button" class="cliente-contact" data-cliente-contactar="${escapeHtml(c.key)}" aria-haspopup="menu" ${!c.phone && !c.email ? 'disabled title="Sin teléfono ni correo"' : ''}>
-          ${renderIcon("messageCircle", { size: 16 })}<span>Contactar</span>${renderIcon("angleRight", { size: 12, className: "cliente-contact__chevron" })}
-        </button>
-      </div>`;
+      const ultima = sortNewestFirst(c.items, (item) => getSolicitudDate(item)?.getTime() ?? 0)[0];
+      const contacto = c.phone || c.email
+        ? dobleLinea(c.phone || c.email, c.phone ? c.email : "")
+        : `<span class="cell-muted">Sin datos</span>`;
 
       return `<tr data-cliente-key="${escapeHtml(c.key)}">
-        <td><strong>${escapeHtml(c.name)}</strong></td>
-        <td>${escapeHtml(contacto)}</td>
-        <td>${reincidencia}</td>
-        <td>${formatFecha(c.ultimaFecha)}</td>
-        <td>${acciones}</td>
+        <td class="cell-client"><strong class="cell-client__name" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</strong><span class="cell-client__muted">${actividad}</span></td>
+        <td class="lista__contacto">${contacto}</td>
+        <td class="lista__documento">${dobleLinea(documentoTexto(ultima, c.soporteIds.has(ultima.id)), formatFecha(c.ultimaFecha))}</td>
+        <td class="lista__estado lista__extra">${historialEstadoTexto(ultima.estado)}</td>
+        <td class="lista__acciones lista__acciones--canales"><div class="cliente-actions">${botonContacto(c, "whatsapp")}${botonContacto(c, "correo")}</div></td>
       </tr>`;
     });
 
   const scrollTop = scrollActualContenido();
   panel.innerHTML = `
     <div class="data-table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Cliente</th><th>Contacto</th><th>Actividad</th><th>Última solicitud</th><th>Acciones</th></tr></thead>
+      <table class="data-table lista">
+        <thead><tr><th>Cliente</th><th class="lista__contacto">Contacto</th><th class="lista__documento">Última solicitud</th><th class="lista__estado lista__extra">Estado</th><th class="lista__acciones lista__acciones--canales">Contactar</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -328,13 +361,12 @@ async function renderClientes(state: SolicitudesState): Promise<void> {
     { label: "WhatsApp", icon: "messageCircle", disabled: !cliente.phone, onClick: () => void contactarCliente(state, cliente, "whatsapp") },
     { label: "Correo", icon: "mail", disabled: !cliente.email, onClick: () => void contactarCliente(state, cliente, "correo") },
   ];
-  panel.querySelectorAll<HTMLButtonElement>("[data-cliente-contactar]").forEach(btn => {
-    btn.addEventListener("click", event => {
+  panel.querySelectorAll<HTMLButtonElement>("[data-cliente-canal]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
       event.stopPropagation();
-      const cliente = clientes.find(c => c.key === btn.dataset.clienteContactar);
-      if (!cliente) return;
-      const rect = btn.getBoundingClientRect();
-      openContextMenu({ x: rect.left, y: rect.bottom + 6, items: contactItems(cliente), anchor: btn });
+      const key = btn.closest<HTMLElement>("[data-cliente-key]")?.dataset.clienteKey;
+      const cliente = clientes.find((c) => c.key === key);
+      if (cliente) void contactarCliente(state, cliente, btn.dataset.clienteCanal === "correo" ? "correo" : "whatsapp");
     });
   });
 

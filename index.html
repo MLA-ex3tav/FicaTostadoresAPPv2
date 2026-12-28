@@ -174,29 +174,24 @@
               <p class="view__eyebrow">Operación</p>
               <h1 class="view__title">Cotizaciones</h1>
             </div>
-            <div class="view__actions">
+            <div class="view__toolbar">
+              <div class="search-field" id="cotizaciones-search-field">
+                <span data-icon="search" data-size="16" class="search-field__icon"></span>
+                <input class="search-input" type="search" id="cotizaciones-search" placeholder="Buscar por cliente, número o producto…" aria-label="Buscar cotizaciones" />
+                <button type="button" class="search-field__clear" data-clear="cotizaciones-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                  <span data-icon="x" data-size="16"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="stats-row">
+            <div class="stats-grid" id="cotizaciones-stats"></div>
+            <div class="stats-row__actions">
               <button class="btn btn--primary" type="button" data-action="nueva-cotizacion" aria-label="Nueva cotización" title="Nueva cotización">
                 <span data-icon="add" data-size="16" aria-hidden="true"></span>
                 <span>Nueva cotización</span>
               </button>
             </div>
-          </div>
-          <div class="stats-row">
-            <div class="stats-grid" id="cotizaciones-stats"></div>
-          </div>
-          <div class="view__toolbar">
-            <div class="search-field" id="cotizaciones-search-field">
-              <span data-icon="search" data-size="16" class="search-field__icon"></span>
-              <input class="search-input" type="search" id="cotizaciones-search" placeholder="Buscar por cliente, número o producto…" aria-label="Buscar cotizaciones" />
-              <button type="button" class="search-field__clear" data-clear="cotizaciones-search" aria-label="Limpiar búsqueda" title="Limpiar">
-                <span data-icon="x" data-size="16"></span>
-              </button>
-            </div>
-            <select class="cotizaciones-origen-select" id="cotizaciones-origen" aria-label="Filtrar cotizaciones por origen">
-              <option value="all">Todos los orígenes</option>
-              <option value="app">Creadas en la app</option>
-              <option value="web">Recibidas desde la web</option>
-            </select>
           </div>
           <div class="panel panel--plain" id="cotizaciones-list"></div>
         </section>
@@ -207,22 +202,22 @@
               <p class="view__eyebrow">Operación</p>
               <h1 class="view__title">Órdenes de Trabajo</h1>
             </div>
-            <div class="view__actions">
-              <button class="btn btn--primary" type="button" data-action="nueva-ot" aria-label="Nueva orden de trabajo" title="Nueva orden de trabajo">
-                <span data-icon="add" data-size="16" aria-hidden="true"></span>
-                <span>Nueva OT</span>
-              </button>
+            <div class="view__toolbar">
+              <div class="search-field" id="ot-search-field">
+                <span data-icon="search" data-size="16" class="search-field__icon"></span>
+                <input class="search-input" type="search" id="ot-search" placeholder="Buscar por cliente, número o producto…" aria-label="Buscar órdenes de trabajo" />
+                <button type="button" class="search-field__clear" data-clear="ot-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                  <span data-icon="x" data-size="16"></span>
+                </button>
+              </div>
             </div>
           </div>
           <div class="stats-row">
             <div class="stats-grid" id="ot-stats"></div>
-          </div>
-          <div class="view__toolbar">
-            <div class="search-field" id="ot-search-field">
-              <span data-icon="search" data-size="16" class="search-field__icon"></span>
-              <input class="search-input" type="search" id="ot-search" placeholder="Buscar por cliente, número o producto…" aria-label="Buscar órdenes de trabajo" />
-              <button type="button" class="search-field__clear" data-clear="ot-search" aria-label="Limpiar búsqueda" title="Limpiar">
-                <span data-icon="x" data-size="16"></span>
+            <div class="stats-row__actions">
+              <button class="btn btn--primary" type="button" data-action="nueva-ot" aria-label="Nueva orden de trabajo" title="Nueva orden de trabajo">
+                <span data-icon="add" data-size="16" aria-hidden="true"></span>
+                <span>Nueva OT</span>
               </button>
             </div>
           </div>
@@ -235,14 +230,14 @@
               <p class="view__eyebrow">Administración</p>
               <h1 class="view__title">Clientes</h1>
             </div>
-          </div>
-          <div class="view__toolbar">
-            <div class="search-field" id="clientes-search-field">
-              <span data-icon="search" data-size="16" class="search-field__icon"></span>
-              <input class="search-input" type="search" id="clientes-search" placeholder="Buscar cliente…" aria-label="Buscar clientes" />
-              <button type="button" class="search-field__clear" data-clear="clientes-search" aria-label="Limpiar búsqueda" title="Limpiar">
-                <span data-icon="x" data-size="16"></span>
-              </button>
+            <div class="view__toolbar">
+              <div class="search-field" id="clientes-search-field">
+                <span data-icon="search" data-size="16" class="search-field__icon"></span>
+                <input class="search-input" type="search" id="clientes-search" placeholder="Buscar cliente…" aria-label="Buscar clientes" />
+                <button type="button" class="search-field__clear" data-clear="clientes-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                  <span data-icon="x" data-size="16"></span>
+                </button>
+              </div>
             </div>
           </div>
           <div class="panel panel--plain" id="clientes-list"></div>
@@ -254,39 +249,39 @@
               <p class="view__eyebrow">Administración</p>
               <h1 class="view__title">Productos</h1>
             </div>
-          </div>
-          <div class="view__toolbar view__toolbar--productos">
-            <div class="search-field" id="productos-search-field">
-              <span data-icon="search" data-size="16" class="search-field__icon"></span>
-              <input
-                class="search-input"
-                type="search"
-                id="productos-search"
-                placeholder="Buscar producto o serie…"
-                aria-label="Buscar productos"
-              />
-              <button type="button" class="search-field__clear" data-clear="productos-search" aria-label="Limpiar búsqueda" title="Limpiar">
-                <span data-icon="x" data-size="16"></span>
-              </button>
-            </div>
-            <div class="view__actions">
-              <div class="btn-group">
+            <div class="view__toolbar">
+              <div class="view__actions">
+                <div class="btn-group">
 
-                <button class="btn btn--secondary btn--icon" type="button" id="productos-more-btn" aria-label="Más opciones" title="Más opciones de catálogo">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="1.5"></circle>
-                    <circle cx="12" cy="5" r="1.5"></circle>
-                    <circle cx="12" cy="19" r="1.5"></circle>
-                  </svg>
+                  <button class="btn btn--secondary btn--icon" type="button" id="productos-more-btn" aria-label="Más opciones" title="Más opciones de catálogo">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="1.5"></circle>
+                      <circle cx="12" cy="5" r="1.5"></circle>
+                      <circle cx="12" cy="19" r="1.5"></circle>
+                    </svg>
+                  </button>
+                </div>
+                <button class="btn btn--primary" type="button" data-action="nuevo-producto">
+                  <span data-icon="add" data-size="16"></span>
+                  Nuevo producto
                 </button>
               </div>
-              <button class="btn btn--primary" type="button" data-action="nuevo-producto">
-                <span data-icon="add" data-size="16"></span>
-                Nuevo producto
-              </button>
+              <div class="search-field" id="productos-search-field">
+                <span data-icon="search" data-size="16" class="search-field__icon"></span>
+                <input
+                  class="search-input"
+                  type="search"
+                  id="productos-search"
+                  placeholder="Buscar producto o serie…"
+                  aria-label="Buscar productos"
+                />
+                <button type="button" class="search-field__clear" data-clear="productos-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                  <span data-icon="x" data-size="16"></span>
+                </button>
+              </div>
             </div>
-            <div class="productos-filtros" id="productos-filtros" aria-label="Filtros de productos"></div>
           </div>
+          <div class="productos-filtros" id="productos-filtros" aria-label="Filtros de productos"></div>
           <div class="panel panel--plain" id="productos-root"></div>
         </section>
 
@@ -296,26 +291,26 @@
               <p class="view__eyebrow">Administración</p>
               <h1 class="view__title">Catálogos y categorías</h1>
             </div>
-          </div>
-          <div class="view__toolbar view__toolbar--catalogos">
-            <div class="search-field" id="catalogos-search-field">
-              <span data-icon="search" data-size="16" class="search-field__icon"></span>
-              <input
-                class="search-input"
-                type="search"
-                id="catalogos-search"
-                placeholder="Buscar catálogo o categoría…"
-                aria-label="Buscar catálogos y categorías"
-              />
-              <button type="button" class="search-field__clear" data-clear="catalogos-search" aria-label="Limpiar búsqueda" title="Limpiar">
-                <span data-icon="x" data-size="16"></span>
-              </button>
-            </div>
-            <div class="view__actions">
-              <button class="btn btn--primary" type="button" data-action="catalogos-nuevo">
-                <span data-icon="add" data-size="16"></span>
-                <span>Nuevo catálogo</span>
-              </button>
+            <div class="view__toolbar">
+              <div class="view__actions">
+                <button class="btn btn--primary" type="button" data-action="catalogos-nuevo">
+                  <span data-icon="add" data-size="16"></span>
+                  <span>Nuevo catálogo</span>
+                </button>
+              </div>
+              <div class="search-field" id="catalogos-search-field">
+                <span data-icon="search" data-size="16" class="search-field__icon"></span>
+                <input
+                  class="search-input"
+                  type="search"
+                  id="catalogos-search"
+                  placeholder="Buscar catálogo o categoría…"
+                  aria-label="Buscar catálogos y categorías"
+                />
+                <button type="button" class="search-field__clear" data-clear="catalogos-search" aria-label="Limpiar búsqueda" title="Limpiar">
+                  <span data-icon="x" data-size="16"></span>
+                </button>
+              </div>
             </div>
           </div>
           <div class="panel panel--plain" id="catalogos-root"></div>
@@ -327,15 +322,15 @@
               <p class="view__eyebrow">Operación</p>
               <h1 class="view__title">Soporte técnico</h1>
             </div>
-            <div class="view__actions">
+          </div>
+          <div class="stats-row">
+            <div class="stats-grid" id="soporte-stats"></div>
+            <div class="stats-row__actions">
               <button class="btn btn--primary" type="button" data-action="nueva-cotizacion-mantencion" aria-label="Nueva cotización de mantención" title="Nueva cotización de mantención">
                 <span data-icon="add" data-size="16" aria-hidden="true"></span>
                 <span>Cotización de mantención</span>
               </button>
             </div>
-          </div>
-          <div class="stats-row">
-            <div class="stats-grid" id="soporte-stats"></div>
           </div>
           <div class="soporte-mantencion">
             <div class="soporte-mantencion__head">

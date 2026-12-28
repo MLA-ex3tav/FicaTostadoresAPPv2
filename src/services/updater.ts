@@ -4,6 +4,13 @@ import { openUpdateModal, type UpdateModalHandle } from "../ui/update-modal";
 import { APP_VERSION, getAppVersion } from "../lib/config";
 import { kvGet, kvSet } from "../lib/kv";
 import { getEffectiveSecret } from "../lib/secret";
+import { isDevEnvironment } from "../lib/dev-mode";
+import {
+  anotarPendiente,
+  descargada,
+  descargarEnSilencio,
+  hayInstalacionPendiente,
+} from "./actualizacion-silenciosa";
 
 export { APP_VERSION };
 
@@ -56,8 +63,10 @@ function intervaloLegible(milliseconds: number): string {
 /**
  * Comprueba en la web de Fica si hay una actualización disponible usando el
  * plugin nativo de Tauri. El repositorio es privado: la web valida el secreto
- * de la app y entrega un enlace de descarga temporal. Si hay una, muestra un modal con las novedades y
- * permite descargar e instalar automáticamente.
+ * de la app y entrega un enlace de descarga temporal.
+ *
+ * La búsqueda automática descarga en segundo plano y deja la instalación para
+ * cuando se cierre la ventana. La manual muestra un modal con las novedades.
  */
 export function checkAppUpdates(manual = false): Promise<void> {
   if (checkInFlight) return checkInFlight;
@@ -69,11 +78,17 @@ export function checkAppUpdates(manual = false): Promise<void> {
 }
 
 async function runUpdateCheck(manual: boolean): Promise<void> {
+  if (!manual && (descargada() || isDevEnvironment())) return;
+
   const now = Date.now();
   const window = await readCheckWindow();
   if (window) {
     const minimumInterval = window.succeeded
-      ? (manual ? MANUAL_CHECK_INTERVAL_MS : AUTO_CHECK_INTERVAL_MS)
+      ? manual
+        ? MANUAL_CHECK_INTERVAL_MS
+        : (await hayInstalacionPendiente(APP_VERSION))
+          ? 0
+          : AUTO_CHECK_INTERVAL_MS
       : 0;
     // Tras un error, una búsqueda manual debe poder reintentarse al instante.
     // El backoff de 30 min queda solo para las comprobaciones automáticas.
@@ -115,6 +130,11 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
           icon: "check",
         });
       }
+      return;
+    }
+
+    if (!manual && !(await anotarPendiente(update.version))) {
+      await descargarEnSilencio(update);
       return;
     }
 

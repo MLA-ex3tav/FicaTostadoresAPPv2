@@ -1,0 +1,144 @@
+/* Listas de trabajo: columnas fijas y dos líneas por fila, iguales en todas las vistas. */
+.data-table-wrap:has(> .lista) { container-type: inline-size; }
+.data-table.lista { table-layout: fixed; }
+.data-table.lista th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.data-table.lista td { height: 62px; padding-block: 10px; line-height: 1.4; vertical-align: middle; }
+
+.lista__num { width: 136px; }
+.lista__cliente { width: 24%; }
+.lista__equipo { width: 170px; }
+.lista__total, .lista__fecha { width: 150px; }
+.lista__estado { width: 140px; }
+.lista__contacto { width: 24%; }
+.lista__documento { width: 22%; }
+.lista__serie { width: 136px; }
+.lista__catalogo { width: 20%; }
+.data-table.lista .lista__precios { width: 370px; }
+.data-table.lista .data-table__sort-icon:empty { display: none; }
+.data-table.lista .lista__acciones { width: 236px; }
+.data-table.lista .lista__acciones--ancha { width: 372px; }
+.data-table.lista :is(.lista__total, .lista__acciones) { text-align: right; }
+.data-table.lista .lista__estado { padding-left: 28px; }
+.data-table.lista .lista__acciones--canales { width: 124px; }
+
+/* Contacto directo: un clic por canal; sin el dato, el botón queda apagado. */
+.cliente-canal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.cliente-canal:hover:not(:disabled) { background: var(--accent-muted); color: var(--accent); }
+.cliente-canal:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cliente-canal:disabled { opacity: 0.28; cursor: not-allowed; }
+/* El ícono termina en el borde de la columna, como el encabezado. */
+.lista__acciones--canales .cliente-actions { margin-right: -9px; }
+
+/* Productos: nombre en dos líneas y una línea de precio por variante. */
+.producto-nombre {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.producto-precios { display: grid; gap: 4px; }
+.producto-precios__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 104px 108px;
+  align-items: baseline;
+  column-gap: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.producto-precios__item > :first-child { text-align: left; }
+.producto-precios__item .data-table__sort { justify-self: end; }
+.producto-precios__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.producto-precios__usd { color: var(--text-muted); }
+.producto-precios__clp { color: var(--text-primary); font-weight: 600; }
+
+.lista__linea,
+.lista__sub,
+.data-table.lista .cell-client__muted {
+  display: block;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lista__linea { color: var(--text-primary); }
+.lista__sub,
+.data-table.lista .cell-client__muted { margin-top: 2px; font-size: 12px; color: var(--text-muted); }
+.lista__num .lista__linea,
+.lista__total .lista__linea { font-weight: 600; }
+
+/* El nombre cede espacio; el origen y «Nueva» siempre se leen completos. */
+.lista__nombre { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.data-table.lista .cell-client__name { display: block; max-width: none; min-width: 0; color: var(--text-primary); }
+.lista__nombre > span { flex-shrink: 0; margin-left: 0; }
+
+.lista__mensaje {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.lista .cliente-actions { justify-content: flex-end; }
+.data-table.lista .ot-mod-alert-box { display: flex; max-width: 100%; min-width: 0; margin-top: 2px; }
+.lista .ot-mod-alert-box__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lista .estado-revision { gap: 2px; }
+.lista .estado-revision__visto { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.data-table.lista .action-cell { flex-flow: row wrap; align-items: center !important; justify-content: flex-end; gap: 4px !important; }
+.data-table.lista .action-cell .decision-btn { min-width: 0; }
+/* El texto de la última acción termina en el borde de la columna. */
+.lista .action-cell:has(> .decision-btn:last-child) { margin-right: -10px; }
+
+/* Al pasar el cursor, el texto principal de la fila se pone naranjo. */
+.data-table.lista tbody tr { cursor: pointer; }
+.data-table.lista tbody .lista__vacia { cursor: default; background: transparent; }
+.data-table.lista:has(.lista__vacia) thead { display: none; }
+.data-table.lista tbody tr:hover :is(.producto-nombre, .producto-precios__clp, .cell-client__name, .lista__linea, .lista__mensaje, .lista__fecha) { color: var(--accent); }
+
+/* Sin espacio para una fila de botones: se apilan compactos, sin agrandar la fila. */
+@container (max-width: 1040px) {
+  .data-table.lista td { padding-block: 6px; }
+  .lista__num { width: 122px; }
+  .lista__serie { width: 108px; }
+  .data-table.lista .lista__precios { width: 326px; }
+  .lista__total { width: 144px; }
+  .lista__estado { width: 116px; }
+  .data-table.lista .lista__estado { padding-left: 16px; }
+  .data-table.lista .lista__acciones:not(.lista__acciones--canales, .lista__acciones--corta) { width: 160px; }
+  .data-table.lista .action-cell { flex-flow: column nowrap; align-items: flex-end !important; gap: 0 !important; }
+  .data-table.lista .action-cell .decision-btn { min-height: 25px; padding: 5px 10px; }
+  #soporte-list .lista .cliente-actions:has(.decision-btn) { display: grid !important; grid-template-columns: auto 36px; column-gap: 4px !important; justify-content: end; }
+  .lista .cliente-actions .decision-btn { grid-column: 1; justify-content: flex-start; }
+  #soporte-list .lista .decision-btn ~ .cliente-contact { grid-column: 2; grid-row: 1 / span 2; justify-content: center; width: 36px; padding: 0; }
+  .lista .decision-btn ~ .cliente-contact :is(span, .cliente-contact__chevron) { display: none; }
+}
+@container (max-width: 860px) {
+  .data-table.lista .lista__extra { display: none; }
+  .lista__num { width: 104px; }
+  .lista__equipo { width: 130px; }
+  .data-table.lista .lista__acciones--corta { width: 116px; }
+  .lista__contacto { width: 27%; }
+  .lista__documento { width: 30%; }
+  .lista__serie { width: 104px; }
+  .data-table.lista .lista__precios { width: 312px; }
+  .producto-precios__item { grid-template-columns: minmax(0, 1fr) 88px 92px; column-gap: 8px; }
+  .lista__producto .lista__linea { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+}

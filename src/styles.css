@@ -1039,17 +1039,6 @@ input {
   display: none;
 }
 
-.cotizaciones-origen-select {
-  height: 38px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 8px;
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 13px;
-}
-
 /* Origen de la cotización: texto plano con color semántico, sin cápsula. */
 .cell-origen {
   margin-left: 4px;
@@ -1102,36 +1091,6 @@ input {
 }
 
 /* Filtros de la sección Productos y Catálogos */
-.view__toolbar--productos {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.view__toolbar--productos > .search-field,
-.view__toolbar--productos > .productos-filtros {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  flex: none;
-  justify-content: flex-start;
-}
-
-.view__toolbar--productos .view__actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: auto;
-  flex-wrap: wrap;
-}
-
-.view__toolbar--productos .view__actions .productos-filtros {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 4px;
-}
 
 .view__toolbar .productos-select {
   height: 38px;
@@ -1141,56 +1100,7 @@ input {
   flex-shrink: 0;
 }
 
-.view__toolbar--catalogos {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.view__toolbar--catalogos .view__actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: auto;
-  flex-wrap: wrap;
-}
-
-@media (max-width: 1140px) {
-  .view__toolbar--productos,
-  .view__toolbar--catalogos {
-    gap: 10px;
-  }
-  .view__toolbar--productos > .search-field,
-  .view__toolbar--productos > .productos-filtros {
-    flex: 1 1 auto;
-  }
-}
-
 @media (max-width: 768px) {
-  .view__toolbar--productos,
-  .view__toolbar--catalogos {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-  .view__toolbar--productos > .search-field,
-  .view__toolbar--productos > .search-field:focus-within,
-  .view__toolbar--productos > .search-field.is-expanded,
-  .view__toolbar--catalogos .search-field,
-  .view__toolbar--catalogos .search-field:focus-within,
-  .view__toolbar--catalogos .search-field.is-expanded {
-    width: 100% !important;
-    min-width: 100% !important;
-    max-width: 100% !important;
-  }
-  .view__toolbar--productos .view__actions,
-  .view__toolbar--catalogos .view__actions {
-    width: 100%;
-    margin-left: 0;
-    justify-content: flex-start;
-  }
   .filtros-select-group {
     width: 100%;
   }
@@ -2325,104 +2235,12 @@ input {
   border-color: #d33828;
 }
 
-#productos-root .data-table tbody tr {
-  cursor: pointer;
-}
-
-#productos-root .data-table {
-  width: 100%;
-  min-width: 980px;
-  table-layout: fixed;
-}
-
-#productos-root .data-table tbody tr:hover {
-  background: var(--bg-hover);
-}
-
-#productos-root .data-table tbody tr:hover td {
-  color: var(--accent);
-}
-
-#productos-root .data-table tbody td {
-  padding-top: 14px;
-  padding-bottom: 14px;
-  transition:
-    padding 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.15s ease;
-}
-
-/* La celda de precio queda centrada verticalmente junto al nombre + variaciones. */
-#productos-root .data-table td.product-price-cell {
-  vertical-align: middle;
-  white-space: nowrap;
-  min-height: 46px;
-  text-align: right;
-}
-
-/* Nombre de producto más grande y con altura mínima uniforme. */
-#productos-root .data-table td:nth-child(2) {
-  min-height: 46px;
-  font-size: 1rem;
-  font-weight: 400;
-  color: var(--text-primary);
-  overflow: hidden;
-}
-
-#productos-root .data-table .product-name {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* Serie, nombre y precio. */
-#productos-root .data-table th:nth-child(1),
-#productos-root .data-table td:nth-child(1) {
-  width: 10%;
-  white-space: nowrap;
-}
-
-#productos-root .data-table th.product-price-th {
-  width: clamp(410px, 32%, 530px);
-}
-
-.product-price-head,
-.product-price-stack,
-.producto-precios__item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 124px 128px;
-  align-items: center;
-  text-align: right;
-  column-gap: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.product-price-head > :first-child,
-.producto-precios__label {
-  text-align: left;
-}
-
-.product-price-head .data-table__sort {
-  justify-self: end;
-  justify-content: flex-end;
-}
-
-.product-price-stack > :first-child {
-  grid-column: 2;
-}
-
 .product-price--usd {
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 600;
 }
 
-.precio-usd-vacio {
-  color: var(--text-muted);
-  font-weight: 400;
-}
-
-/* Nombre / etiqueta más grande y con altura mínima uniforme. */
 
 /* Descripción de la categoría */
 
@@ -3559,11 +3377,6 @@ body.modal-open {
     padding: 0;
   }
 
-  .view__toolbar--productos {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .productos-filtros {
     width: 100%;
   }
@@ -3681,7 +3494,6 @@ body.modal-open {
 .bottom-nav {
   display: none;
 }
-
 
 /* ── Scrollbars estilizadas globales ── */
 
@@ -3971,8 +3783,6 @@ body.modal-open {
   padding: 20px;
   scrollbar-width: thin;
 }
-
-
 
 .cotizacion-modal__footer {
   display: flex;
@@ -8118,7 +7928,6 @@ input[type="date"]::-webkit-datetime-edit-year-field:focus {
   color: var(--text-muted);
 }
 
-
 .editar-producto__check {
   display: flex;
   flex-direction: column;
@@ -9018,43 +8827,6 @@ input[type="date"]::-webkit-datetime-edit-year-field:focus {
 .fica-banner--pending {
 background: var(--accent, #b45309);
   color: #fff;
-}
-
-/* -- Precios de variaciones: inline con los demas -- */
-.producto-precios__item {
-  min-height: 32px;
-  cursor: pointer;
-  transition: background-color 140ms ease;
-}
-
-.producto-precios__item + .producto-precios__item {
-  border-top: 1px solid var(--border-subtle);
-}
-
-.producto-precios__item:hover {
-  background: var(--accent-muted);
-}
-
-.producto-precios__label {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--text-primary);
-  white-space: normal;
-  overflow-wrap: anywhere;
-  padding-block: 5px;
-}
-
-.product-price-cell .product-price,
-.producto-precios__value {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--accent);
-}
-
-.product-price-cell .product-price--usd,
-.producto-precios__value--usd {
-  font-weight: 500;
-  color: var(--text-primary);
 }
 
 .variacion-picker {
@@ -10619,8 +10391,6 @@ body:has(.view--active .pagination) .content {
     animation: none;
   }
 }
-
-
 
 /* Número opcional integrado en el encabezado del formulario. */
 .cotizacion-form__heading {

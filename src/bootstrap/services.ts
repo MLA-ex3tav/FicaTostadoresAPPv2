@@ -55,10 +55,14 @@ export function initBackgroundServices(): void {
     });
   }
 
-  // Comprobar actualizaciones en GitHub Releases.
+  // Actualizaciones: al abrir y cada hora, porque la app puede pasar días en la
+  // bandeja. El updater limita la consulta real a una cada 12 h.
   window.setTimeout(() => {
     void checkAppUpdates(false);
   }, 2500);
+  window.setInterval(() => {
+    void checkAppUpdates(false);
+  }, 60 * 60 * 1000);
 }
 
 /** Detección de cierres forzosos + identidad estable (SQLite). */

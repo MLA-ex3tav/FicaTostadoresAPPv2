@@ -11,6 +11,7 @@
         "minHeight": 640,
         "minWidth": 960,
         "title": "Fica Tostadores",
+        "visible": false,
         "width": 1280
       }
     ],
@@ -37,6 +38,9 @@
   "identifier": "com.fica.tostadores",
   "plugins": {
     "updater": {
+      "windows": {
+        "installMode": "quiet"
+      },
       "endpoints": [
         "https://ficatostadores.vercel.app/api/electron/releases/pc"
       ],
@@ -44,5 +48,5 @@
     }
   },
   "productName": "Fica Tostadores",
-  "version": "1.0.8"
+  "version": "1.0.9"
 }

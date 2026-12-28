@@ -18,7 +18,6 @@
 }
 .operador-modal__header { flex-shrink: 0; padding: 20px 28px 0; text-align: center; }
 .operador-modal__title { margin: 0; font-size: clamp(20px, 2.4vw, 24px); font-weight: 600; line-height: 1.25; letter-spacing: -.03em; text-wrap: balance; color: var(--profile-text); }
-.operador-modal__description { margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--profile-muted); }
 .operador-modal__body { padding: 32px 16px 24px; overflow-y: auto; min-height: 0; }
 .operador-modal__profiles { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 24px; padding: 6px; }
 .operador-modal button { font-family: inherit; cursor: pointer; transition: color .18s, background-color .18s, border-color .18s, transform .18s, opacity .18s; }
@@ -66,7 +65,6 @@
 .operador-modal__profile[aria-current]:focus-visible .operador-modal__avatar,
 .operador-modal__profile[aria-current]:hover .operador-modal__avatar { border-color: var(--profile-focus); }
 .operador-modal__name { font-size: 14px; font-weight: 500; line-height: 1.45; text-align: center; overflow-wrap: anywhere; width: 100%; }
-.operador-modal__profile-action { margin-top: -10px; font-size: 10px; line-height: 1.5; color: var(--accent); letter-spacing: .035em; }
 .operador-modal__avatar--add { background: var(--bg-soft); border: none; color: var(--text-muted); text-shadow: none; }
 .operador-modal__avatar--add svg { width: 32px; height: 32px; padding: 0; background: transparent; color: inherit; }
 .operador-modal__add:hover:not(:disabled) .operador-modal__avatar--add,
@@ -80,8 +78,6 @@
 .operador-modal__retry { display: flex; align-items: center; gap: 8px; margin: 20px auto 0; padding: 10px 18px; border: none; border-radius: 7px; background: transparent; color: var(--profile-muted); font-size: 13px; }
 .operador-modal__retry:hover, .operador-modal__cancel:hover, .operador-modal__close:hover { border-color: var(--profile-text); color: var(--profile-text); }
 .operador-modal [hidden] { display: none; }
-.operador-modal__footer { display: flex; flex-shrink: 0; flex-direction: column; align-items: center; gap: 16px; padding: 18px 0 8px; text-align: center; }
-.operador-modal__footer p { margin: 0; max-width: 50ch; color: var(--text-muted); font-size: 11px; line-height: 1.7; }
 .operador-modal__cancel { border: none; border-radius: 7px; padding: 10px 26px; background: transparent; color: var(--profile-muted); font-size: 14px; letter-spacing: .04em; }
 .operador-modal__close { position: absolute; right: 28px; top: 24px; display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--profile-muted); }
 .operador-modal__skeleton { display: flex; flex: 0 0 124px; flex-direction: column; align-items: center; gap: 18px; }
@@ -111,14 +107,12 @@
   .confirm-dialog.operador-modal { padding: 20px; }
   .operador-modal__panel { max-height: calc(100dvh - 40px); padding: 12px; }
   .operador-modal__header { padding: 28px 12px 0; }
-  .operador-modal__description { font-size: 13px; }
   .operador-modal__body { padding: 28px 8px 16px; }
   .operador-modal__profiles { gap: 24px 20px; }
   .operador-modal__profile, .operador-modal__skeleton { flex-basis: 112px; width: 112px; }
   .operador-modal__avatar, .operador-modal__skeleton span { width: 112px; height: 112px; font-size: 32px; }
   .operador-modal__name { font-size: 14px; }
   .operador-modal__close { top: 10px; right: 10px; width: 30px; height: 30px; }
-  .operador-modal__footer { padding: 12px 16px; gap: 16px; }
   .operador-modal__form-fields { flex-direction: column; align-items: stretch; gap: 24px; padding: 22px 0; }
   .operador-modal__preview { align-self: center; }
   .operador-modal__colors { gap: 12px; }
@@ -129,7 +123,6 @@
   .operador-modal__profile:hover:not(:disabled) .operador-modal__avatar, .operador-modal__profile:focus-visible .operador-modal__avatar { transform: none; }
 }
 
-.operador-modal__eyebrow { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 14px; font-size: 12px; font-weight: 500; color: var(--accent); }
 
 /* Perfil persistente: comparte el color y las iniciales del selector. */
 .sidebar-profile {

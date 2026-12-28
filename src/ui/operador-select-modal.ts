@@ -43,16 +43,13 @@ export function openOperadorModal(options?: { blocking?: boolean }): Promise<boo
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-labelledby", "operador-modal-title");
-    overlay.setAttribute("aria-describedby", "operador-modal-description");
     overlay.tabIndex = -1;
 
     overlay.innerHTML = `
       <div class="operador-modal__panel">
         <header class="operador-modal__header">
-          <span class="operador-modal__eyebrow">${renderIcon("users", { size: 16 })} Perfiles de revisión</span>
           ${blocking ? "" : `<button type="button" class="operador-modal__close" data-cancel aria-label="Cerrar selector de perfiles">${renderIcon("x", { size: 20 })}</button>`}
           <h2 id="operador-modal-title" class="operador-modal__title">¿Quién está revisando?</h2>
-          <p id="operador-modal-description" class="operador-modal__description">Elige tu perfil para continuar.</p>
         </header>
         <div class="operador-modal__body">
           <div class="operador-modal__profiles" data-perfiles aria-label="Perfiles disponibles"></div>
@@ -76,10 +73,6 @@ export function openOperadorModal(options?: { blocking?: boolean }): Promise<boo
           <p class="operador-modal__error" data-error role="alert" hidden></p>
           <button type="button" class="operador-modal__retry" data-retry hidden>${renderIcon("refresh", { size: 16 })} Volver a cargar</button>
         </div>
-        <footer class="operador-modal__footer">
-          ${blocking ? "" : `<button type="button" class="operador-modal__cancel" data-cancel>Cancelar</button>`}
-          <p>Tu perfil se guarda en este dispositivo. Puedes cambiarlo desde Ajustes.</p>
-        </footer>
       </div>
     `;
 
@@ -91,8 +84,6 @@ export function openOperadorModal(options?: { blocking?: boolean }): Promise<boo
     const nameInput = form.querySelector<HTMLInputElement>("[name=nombre]")!;
     const preview = form.querySelector<HTMLElement>("[data-preview]")!;
     const titleEl = overlay.querySelector<HTMLElement>(".operador-modal__title")!;
-    const descriptionEl = overlay.querySelector<HTMLElement>(".operador-modal__description")!;
-    const footer = overlay.querySelector<HTMLElement>(".operador-modal__footer")!;
 
     let resolved = false;
     let releaseTrap: () => void = () => {};
@@ -125,25 +116,21 @@ export function openOperadorModal(options?: { blocking?: boolean }): Promise<boo
       statusEl.textContent = "";
       retryEl.hidden = true;
       listEl.hidden = true;
-      footer.hidden = true;
       form.hidden = false;
       form.reset();
       nameInput.setCustomValidity("");
       preview.textContent = "?";
       preview.style.setProperty("--profile-color", PROFILE_COLORS[0].value);
       titleEl.textContent = "Agregar perfil";
-      descriptionEl.textContent = "Un nombre y un color para reconocer tus revisiones.";
       nameInput.focus();
     };
 
     const showProfiles = () => {
       form.hidden = true;
       listEl.hidden = false;
-      footer.hidden = false;
       showError();
       statusEl.textContent = "";
       titleEl.textContent = "¿Quién está revisando?";
-      descriptionEl.textContent = "Elige tu perfil para continuar.";
       renderPerfiles(profiles);
       retryEl.hidden = profiles.length > 0;
       listEl.querySelector<HTMLButtonElement>("[data-add]")?.focus();
@@ -172,8 +159,7 @@ export function openOperadorModal(options?: { blocking?: boolean }): Promise<boo
         if (CSS.supports("color", op.color)) btn.style.setProperty("--profile-color", op.color);
         btn.innerHTML = `
           <span class="operador-modal__avatar" aria-hidden="true"></span>
-          <span class="operador-modal__name"></span>
-          ${isCurrent ? `<span class="operador-modal__profile-action">Perfil actual</span>` : ""}`;
+          <span class="operador-modal__name"></span>`;
         btn.querySelector(".operador-modal__avatar")!.textContent = initials(op.nombre);
         btn.querySelector(".operador-modal__name")!.textContent = op.nombre;
         btn.addEventListener("click", () => void elegir(op.id, btn));

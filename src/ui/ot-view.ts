@@ -31,6 +31,7 @@ import { enviarConAvion } from "./correo-vuelo";
 import { renderIcon } from "./icons";
 import { setNavBadge } from "./sidebar";
 import { agruparMenu, openContextMenu, type ContextMenuItem } from "./context-menu";
+import { dobleLinea, productosHtml, totalHtml } from "./lista";
 import { openNuevaCotizacion } from "./nueva-cotizacion";
 import { tieneCotizacion } from "../lib/origen-solicitud";
 import { showConfirmDialog, showPromptDialog } from "./confirm-dialog";
@@ -71,27 +72,6 @@ function formatFecha(date: Date | null): string {
     month: "short",
     year: "numeric",
   });
-}
-
-function resumirProductos(item: SolicitudRemota): string {
-  if (!Array.isArray(item.products) || item.products.length === 0) {
-    return "—";
-  }
-
-  const names = item.products
-    .map((product) =>
-      product && typeof product === "object" && "name" in product
-        ? String((product as { name?: unknown }).name ?? "")
-        : "",
-    )
-    .filter((name) => name.trim());
-
-  if (names.length === 0) {
-    return `${item.products.length} producto(s)`;
-  }
-
-  const extra = names.length - 1;
-  return extra > 0 ? `${names[0]} +${extra}` : names[0];
 }
 
 function otEstadoLabel(item: SolicitudRemota): string {
@@ -514,14 +494,14 @@ function renderOT(state: SolicitudesState): void {
       const needsMod = Boolean(item.necesitaModificacion);
 
       const modAlertHtml = needsMod
-        ? `<div class="ot-mod-alert-box" title="Pendiente de modificación">
+        ? `<div class="ot-mod-alert-box" title="${escapeHtml(item.motivoModificacion || "Requiere modificación")}">
             <span class="ot-mod-alert-box__icon" aria-hidden="true">${renderIcon("alertCircle", { size: 14 })}</span>
             <span class="ot-mod-alert-box__text">${escapeHtml(item.motivoModificacion || "Requiere modificación")}</span>
           </div>`
         : "";
 
       const acciones = `
-        <div class="action-cell" style="display:flex;align-items:center;gap:6px;">
+        <div class="action-cell">
           ${needsMod ? `
             <button type="button" class="btn btn--sm decision-btn decision-btn--warning" data-resolver-mod="${escapeHtml(item.id)}" title="Marcar modificación como atendida / resuelta">
               ${renderIcon("check", { size: 14 })} Resolver cambio
@@ -536,11 +516,12 @@ function renderOT(state: SolicitudesState): void {
       `;
 
       return `<tr data-id="${escapeHtml(item.id)}">
-        <td><strong>${cliente}</strong><br><span class="cell-muted">${escapeHtml(numero)}</span>${modAlertHtml}</td>
-        <td>${escapeHtml(resumirProductos(item))}</td>
-        <td class="cell-fecha">${formatFecha(getSolicitudDate(item))}</td>
-        <td>${otEstadoTexto(item)}</td>
-        <td>${acciones}</td>
+        <td class="lista__num">${dobleLinea(numero, formatFecha(getSolicitudDate(item)))}</td>
+        <td class="cell-client"><div class="lista__nombre"><strong class="cell-client__name" title="${cliente}">${cliente}</strong></div>${modAlertHtml || `<span class="cell-client__muted">${escapeHtml(item.clientPhone ?? item.clientEmail ?? "—")}</span>`}</td>
+        <td class="lista__producto">${productosHtml(item)}</td>
+        <td class="lista__total lista__extra">${totalHtml(item, true)}</td>
+        <td class="lista__estado">${otEstadoTexto(item)}</td>
+        <td class="lista__acciones">${acciones}</td>
       </tr>`;
     })
     .join("");
@@ -549,8 +530,8 @@ function renderOT(state: SolicitudesState): void {
     ${htmlDatosDesactualizados(state)}
     ${filterBannerHtml}
     <div class="data-table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Cliente / OT</th><th>Productos</th><th>Fecha</th><th>Etapa</th><th>Acciones</th></tr></thead>
+      <table class="data-table lista">
+        <thead><tr><th class="lista__num">Número</th><th class="lista__cliente">Cliente</th><th>Productos</th><th class="lista__total lista__extra">Total</th><th class="lista__estado">Etapa</th><th class="lista__acciones">Acciones</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>

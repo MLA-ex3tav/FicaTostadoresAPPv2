@@ -72,6 +72,12 @@
 .content { background: var(--bg-main); }
 .view { max-width: 1600px; margin-inline: auto; }
 .view__header { margin-bottom: 24px; padding-bottom: 22px; }
+/* El buscador queda siempre en el mismo punto: a la derecha y a la altura del título. */
+.view__header:has(.view__toolbar) { flex-wrap: nowrap; align-items: flex-end; gap: 24px; }
+.view__header > :first-child { flex-shrink: 0; }
+.view__header .view__toolbar { flex: 1 1 0; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; margin: 0; }
+.view__header .view__toolbar > :not(.search-field) { flex-shrink: 0; width: auto; }
+.view__header .view__toolbar .view__actions { flex-wrap: nowrap; }
 .view__eyebrow { letter-spacing: .03em; font-size: .78rem; margin-bottom: 8px; text-transform: none; }
 .view__eyebrow::before { display: none; }
 .view__title {
@@ -92,10 +98,14 @@
 .sidebar__logo { box-shadow: none; }
 
 /* Summary filters keep a steady size when hovered or selected. */
-.stats-row { align-items: center; gap: 16px; }
-.stats-row__actions { height: auto; }
+.stats-row { align-items: stretch; gap: 10px; }
+.stats-row__actions { height: auto; align-items: stretch; justify-content: flex-end; }
+.stats-row__actions .btn { min-width: 168px; height: auto; min-height: 40px; border-radius: 8px; }
 /* Todas las tarjetas en una sola fila mientras quepan. */
 .stats-grid { gap: 10px; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+/* Si las tarjetas ya no caben en una fila junto al botón, este baja completo. */
+@media (max-width: 1080px) { .stats-row { flex-direction: column; } }
+@media (max-width: 1180px) { .stats-row:has(.stat-card:nth-child(5)) { flex-direction: column; } }
 #ot-stats .stat-card { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; }
 .sidebar__nav > * { flex-shrink: 0; }
 .stat-card,
@@ -518,13 +528,9 @@ button.app-close-btn:active { background: var(--bg-hover); transform: none; }
 .action-cell .decision-btn--whatsapp { --decision-accent: var(--success, #229d77); }
 
 /* Productos: búsqueda y acciones arriba, filtros independientes debajo. */
-#view-productos .view__toolbar--productos { display: grid; grid-template-columns: minmax(240px, 1fr) auto; gap: 20px 24px; align-items: center; }
-#view-productos #productos-search-field { width: 100%; min-width: 0; max-width: 460px; flex: initial; }
-#view-productos .view__toolbar--productos .view__actions { width: auto; margin: 0; gap: 12px; }
-#view-productos .view__toolbar--productos .btn { border-radius: 6px; font-size: 12px; font-weight: 500; }
 #view-productos .btn-group { gap: 8px; }
 #view-productos .btn-group .btn { border-radius: 6px; margin: 0; border: none; }
-#view-productos #productos-filtros { grid-column: 1 / -1; width: 100%; margin: 0; }
+#view-productos #productos-filtros { width: min(100%, 420px); margin: 0 0 20px; }
 #view-productos .filtros-select-group { display: flex; gap: 16px; height: auto; width: 100%; flex-wrap: wrap; background: transparent; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
 .productos-filter-field { display: flex; flex-direction: column; gap: 7px; width: 260px; max-width: 100%; min-width: 0; }
 .productos-filter-label { color: var(--text-muted); font-size: 11px; font-weight: 500; }
@@ -533,29 +539,14 @@ button.app-close-btn:active { background: var(--bg-hover); transform: none; }
 #view-productos .filtros-select-group .custom-select__trigger { width: 100%; border-radius: 6px; font-size: 12px; font-weight: 500; padding-inline: 12px; }
 #view-productos .filtros-select-group .custom-select__menu { left: 0; right: auto; min-width: 100%; }
 @media (max-width: 760px) {
-  #view-productos .view__toolbar--productos { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  #view-productos #productos-search-field { max-width: 100%; }
-  #view-productos .view__toolbar--productos .view__actions { justify-content: flex-start; flex-wrap: wrap; }
   #view-productos .productos-filter-field { flex: 1 1 200px; width: auto; }
 }
 
 /* Barra de productos alineada en una sola fila. */
-#view-productos .view__toolbar--productos { grid-template-columns: minmax(250px, 1fr) minmax(280px, 380px) auto; gap: 16px; }
-#view-productos #productos-search-field { grid-column: 1; grid-row: 1; height: 38px; }
-#view-productos #productos-filtros { grid-column: 2; grid-row: 1; }
-#view-productos .view__toolbar--productos .view__actions { grid-column: 3; grid-row: 1; flex-wrap: nowrap; }
 #view-productos .productos-filter-label { display: none; }
 #view-productos .productos-filter-field { flex: 1; width: 0; gap: 0; }
 #view-productos .filtros-select-group { flex-wrap: nowrap; gap: 12px; }
-#view-productos .view__toolbar--productos .view__actions > .btn { height: 38px; }
-@media (max-width: 1120px) {
-  #view-productos .view__toolbar--productos { display: flex; flex-direction: row; flex-wrap: wrap; }
-  #view-productos #productos-search-field { flex: 1 1 220px; }
-  #view-productos #productos-filtros { flex: 1 1 360px; width: auto; }
-  #view-productos .view__toolbar--productos .view__actions { flex: 0 0 auto; }
-}
 @media (max-width: 440px) {
-  #view-productos #productos-filtros { flex-basis: 100%; }
   #view-productos .filtros-select-group { flex-wrap: wrap; }
   #view-productos .productos-filter-field { flex: 1 1 180px; }
 }
@@ -805,8 +796,6 @@ body .producto-historial__title {
   cursor: pointer;
 }
 .quote-map-heading button:disabled { opacity: .55; cursor: default; }
-
-
 
 /* El borde separa los campos del cuadro, que tiene el mismo fondo. */
 .ot-route--refined :is(.form-input, .ot-input, .ot-select, .ot-textarea),
