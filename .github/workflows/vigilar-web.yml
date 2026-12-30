@@ -33,4 +33,5 @@ jobs:
       - run: node .github/scripts/vigilar-web.mjs
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
           SOLO_COMPROBAR: ${{ inputs.solo_comprobar }}

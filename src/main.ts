@@ -11,16 +11,27 @@ import { initNetworkLayer } from "./bootstrap/network";
 import { initBackgroundServices } from "./bootstrap/services";
 import { initUi, initUiViews } from "./bootstrap/ui";
 import { APP_VERSION } from "./lib/config";
+import { reportClientError } from "./services/crash-reporter";
 // Al final: iguala las ventanas sobre los estilos de cada vista.
 import "./ui/ventana-comun.css";
 
 /* ── Observabilidad: errores no controlados ── */
 window.addEventListener("error", (event) => {
   console.error("[app] Error no controlado:", event.error ?? event.message);
+  reportClientError({
+    source: "window.error",
+    error: event.error ?? event.message,
+    fatal: false,
+  });
 });
 
 window.addEventListener("unhandledrejection", (event) => {
   console.error("[app] Promesa rechazada sin manejar:", event.reason);
+  reportClientError({
+    source: "unhandledrejection",
+    error: event.reason,
+    fatal: false,
+  });
 });
 
 /**

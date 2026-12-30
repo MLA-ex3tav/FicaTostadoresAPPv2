@@ -1,3 +1,6 @@
+import { reportClientError } from "../services/crash-reporter";
+import { showCrashRecoveryOverlay } from "./crash-recovery";
+
 /** Mantiene el inicio visible hasta terminar la carga inicial, sin bloquear el uso offline. */
 export async function finishStartup(load: () => Promise<unknown>): Promise<void> {
   const splash = document.getElementById("app-splash");
@@ -19,6 +22,11 @@ export async function finishStartup(load: () => Promise<unknown>): Promise<void>
     // El arranque no debe dejar la app bloqueada: se muestra el motivo y se
     // permite continuar con los datos locales.
     console.error("[inicio] La carga inicial falló:", error);
+    reportClientError({
+      source: "startup",
+      error,
+      fatal: true,
+    });
 
     const detail =
       error instanceof Error && error.message
@@ -28,6 +36,8 @@ export async function finishStartup(load: () => Promise<unknown>): Promise<void>
     if (status) {
       status.hidden = false;
       status.textContent = `No se pudo completar el inicio: ${detail}. Puedes continuar y reintentar la conexión desde Ajustes › Conexiones.`;
+    } else {
+      showCrashRecoveryOverlay(detail);
     }
 
     if (button) {
