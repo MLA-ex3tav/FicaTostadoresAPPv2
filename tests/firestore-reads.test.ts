@@ -34,19 +34,19 @@ describe("evitar lecturas innecesarias a Firestore", () => {
     expect(fetchMock.mock.calls.map((call) => String(call[0]))).not.toContain(HEAVY_URL);
   });
 
-  it("si el ping da 404 usa el endpoint anterior como fallback", async () => {
+  it("si el ping da 404 devuelve fallo sin recurrir al endpoint pesado", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: false, status: 404 })
-      .mockResolvedValueOnce({ ok: true, status: 200 });
+      .mockResolvedValueOnce({ ok: false, status: 404 });
     vi.stubGlobal("fetch", fetchMock);
     const { pingWeb } = await import("../src/lib/web-api");
 
     const result = await pingWeb();
 
-    expect(result.ok).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([PING_URL, HEAVY_URL]);
+    expect(result.ok).toBe(false);
+    expect(result.status).toBe(404);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([PING_URL]);
   });
 
   it("sin precios pendientes la sincronización no hace ninguna petición", async () => {
